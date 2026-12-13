@@ -3,12 +3,7 @@ import {
   RATING_META, getRatingBadgeSvg, getRatingBadgeInnerSvg, OPENING_BOOK,
   getCoachAvatarSvg, getPieceSvg, moveToUci, moveToSan, uciToSanOnBoard,
   sanToLegalMove, computeGameInsights, playSfx, DEMO_GAME_UCI,
-} from '/public/ui-helpers.js?v=10';
-import {
-  renderBoardPng, renderReportPng, downloadBlob, copyPngBlob,
-  encodeMovesToParam, decodeMovesFromParam,
-} from '/public/share-export.js?v=10';
-
+} from '/public/ui-helpers.js?v=11';
 const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const BOT_NAMES = { 0: 'Casual', 5: 'Club', 12: 'Master', 20: 'Enigma' };
 const STAT_ORDER = ['Brilliant', 'Great', 'Best', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'];
@@ -864,91 +859,83 @@ $('coachActionBtn').onclick = () => {
   toast(`Move ${Math.ceil(km.ply / 2)}: ${km.san} (${km.label})`);
 };
 
-// --- Easy Share Modal (Board PNG, Review Card PNG, PGN, Link) ---
-let shareMode = 'board', currentPngBlob = null;
-
+// --- Simple Share PGN Modal ---
 function buildPgnString() {
+  if (!sanHistory.length) return '';
   const { w, b } = resolvePlayerNames();
+  const endBoard = boardAt(history.length);
+  let result = '*';
+  if (!endBoard.getLegalMoves().length) {
+    result = endBoard.isInCheck(endBoard.turn) ? (endBoard.turn === 'w' ? '0-1' : '1-0') : '1/2-1/2';
+  }
+  const d = new Date();
+  const dateStr = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   let moves = '';
   for (let i = 0; i < sanHistory.length; i += 2) {
     moves += `${i / 2 + 1}. ${sanHistory[i]}${sanHistory[i + 1] ? ' ' + sanHistory[i + 1] : ''} `;
   }
-  return `[Event "Kadence Studio Game"]\n[White "${w}"]\n[Black "${b}"]\n\n${moves.trim() || '*'}\n`;
+  return `[Event "Kadence Game"]\n[Date "${dateStr}"]\n[White "${w}"]\n[Black "${b}"]\n[Result "${result}"]\n\n${moves.trim()} ${result}`;
 }
 
-async function refreshSharePreview(mode) {
-  shareMode = mode;
-  $('shareTabBoard').classList.toggle('primary', mode === 'board');
-  $('shareTabReport').classList.toggle('primary', mode === 'report');
-  const box = $('sharePreview');
-  currentPngBlob = null;
-
-  if (mode === 'report' && !lastReviewSummary) {
-    box.innerHTML = '<span style="font-size:12.5px;color:var(--muted);text-align:center;padding:16px;">Run Game Review first to generate a shareable Review Card PNG.</span>';
-    return;
+async function copyTextReliable(text, textareaEl = null) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const el = textareaEl || document.createElement('textarea');
+    if (!textareaEl) {
+      el.value = text;
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+    }
+    el.focus();
+    el.select();
+    el.setSelectionRange(0, el.value.length);
+    const ok = document.execCommand('copy');
+    if (!textareaEl) el.remove();
+    return ok;
+  } catch {
+    return false;
   }
-  box.innerHTML = '<span style="font-size:12px;color:var(--muted);">Rendering crisp PNG...</span>';
-
-  const { w, b } = resolvePlayerNames();
-  const res = mode === 'board'
-    ? await renderBoardPng({
-        board, flipped,
-        lastMove: viewPly > 0 ? history[viewPly - 1] : null,
-        lastRating: viewPly > 0 ? moveRatings[viewPly - 1] : null,
-        whiteName: w, blackName: b,
-        whiteCap: $('whiteCap').textContent, blackCap: $('blackCap').textContent,
-        showEval: isEngineVisible(), whiteCp: evalTimeline[viewPly] ?? 0,
-        viewPly, totalPlies: history.length, engineLabel: ENGINE_META[selectedEngine].short,
-      })
-    : await renderReportPng({
-        whiteName: w, blackName: b,
-        ...lastReviewSummary, statOrder: STAT_ORDER,
-        evalTimeline, cpToWin, engineLabel: ENGINE_META[selectedEngine].label, depth: targetDepth,
-      });
-
-  currentPngBlob = res.blob;
-  box.innerHTML = `<img src="${res.url}" alt="Kadence PNG Snapshot" />`;
 }
 
-function openShareModal(defaultMode = 'board') {
+function openSharePgn() {
+  const out = $('sharePgnOutput');
+  const pgn = buildPgnString();
+  out.value = pgn;
+  $('copyPgnModalBtn').textContent = 'Copy PGN';
+  $('copyPgnModalBtn').disabled = !pgn;
   $('shareModal').classList.add('open');
-  refreshSharePreview(defaultMode);
+  if (pgn) {
+    out.focus();
+    out.select();
+  }
 }
-$('openShareBtn').onclick = () => openShareModal(lastReviewSummary ? 'report' : 'board');
-if ($('repShareBtn')) $('repShareBtn').onclick = () => openShareModal('report');
+
+$('openShareBtn').onclick = openSharePgn;
+if ($('repShareBtn')) $('repShareBtn').onclick = openSharePgn;
 $('closeShareBtn').onclick = () => $('shareModal').classList.remove('open');
 $('shareModal').addEventListener('click', (e) => { if (e.target === $('shareModal')) $('shareModal').classList.remove('open'); });
-$('shareTabBoard').onclick = () => refreshSharePreview('board');
-$('shareTabReport').onclick = () => refreshSharePreview('report');
+$('sharePgnOutput').onclick = (e) => e.target.select();
 
-$('downloadPngBtn').onclick = () => {
-  if (!currentPngBlob) return toast('No PNG ready to download.');
-  downloadBlob(currentPngBlob, shareMode === 'report' ? 'kadence-review.png' : `kadence-move-${Math.ceil(viewPly / 2)}.png`);
-  toast('PNG downloaded!');
+$('copyPgnModalBtn').onclick = async () => {
+  const out = $('sharePgnOutput');
+  if (!out.value) return toast('No moves to copy.');
+  const ok = await copyTextReliable(out.value, out);
+  if (ok) {
+    $('copyPgnModalBtn').textContent = 'Copied!';
+    toast('PGN copied to clipboard');
+    setTimeout(() => { $('copyPgnModalBtn').textContent = 'Copy PGN'; }, 1500);
+  } else {
+    out.focus();
+    out.select();
+    toast('Highlighted — press Ctrl+C to copy');
+  }
 };
-$('copyPngBtn').onclick = async () => {
-  if (!currentPngBlob) return toast('No PNG ready to copy.');
-  const ok = await copyPngBlob(currentPngBlob);
-  if (ok) toast('PNG copied to clipboard!');
-  else { downloadBlob(currentPngBlob, 'kadence-chess.png'); toast('Clipboard blocked — downloaded PNG instead'); }
-};
-$('shareCopyPgnBtn').onclick = () => {
-  if (!sanHistory.length) return toast('No moves to copy.');
-  navigator.clipboard?.writeText(buildPgnString());
-  toast('PGN copied!');
-};
-$('shareDlPgnBtn').onclick = () => {
-  if (!sanHistory.length) return toast('No moves to save.');
-  downloadBlob(new Blob([buildPgnString()], { type: 'application/x-chess-pgn' }), 'kadence-game.pgn');
-  toast('.pgn file downloaded!');
-};
-$('shareLinkBtn').onclick = () => {
-  if (!history.length) return toast('Play or load a game first.');
-  const url = `${location.origin}/?g=${encodeMovesToParam(history.map(moveToUci))}`;
-  navigator.clipboard?.writeText(url);
-  toast('Shareable game link copied!');
-};
-
 // --- Engine & Depth Selectors ---
 $('engineSelect').value = selectedEngine;
 $('depthSelect').value = String(targetDepth);
@@ -1085,7 +1072,7 @@ $('loadPgnBtn').onclick = () => loadPgn($('pgnText').value, true);
 $('demoBtn').onclick = () => loadPgn(DEMO_GAME_UCI.join(' '), true);
 $('copyPgnBtn').onclick = () => {
   if (!sanHistory.length) return toast('No moves to copy.');
-  navigator.clipboard?.writeText(buildPgnString()); toast('PGN copied');
+  copyTextReliable(buildPgnString()).then((ok) => toast(ok ? 'PGN copied' : 'Open Share PGN to copy'));
 };
 
 $('ccBtn').onclick = async () => {
@@ -1196,7 +1183,7 @@ initLive();
 const params = new URLSearchParams(window.location.search);
 if (params.get('sim') === '1') loadPgn(DEMO_GAME_UCI.join(' '), true);
 if (params.get('g')) {
-  const moves = decodeMovesFromParam(params.get('g'));
+  const moves = String(params.get('g') || '').split('.').filter((s) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(s));
   if (moves.length) loadPgn(moves.join(' '), false);
 }
 if (params.get('room')) {
@@ -1204,3 +1191,4 @@ if (params.get('room')) {
     if (d) enterRoom(d.code, d.hostColor === 'w' ? 'b' : 'w');
   });
 }
+

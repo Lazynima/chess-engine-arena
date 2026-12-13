@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kadence — Chess Studio</title>
-  <link rel="stylesheet" href="/public/style.css?v=10" />
+  <link rel="stylesheet" href="/public/style.css?v=11" />
 </head>
 <body data-theme="walnut">
   <div class="theater-hud">
@@ -23,7 +23,7 @@
         <button id="openPlayBtn" class="tbtn">Play</button>
         <button id="openImportBtn" class="tbtn">Import</button>
         <button id="openVaultBtn" class="tbtn">Saved</button>
-        <button id="openShareBtn" class="tbtn active" title="Export PNG / PGN / Link">Share</button>
+        <button id="openShareBtn" class="tbtn active" title="View and copy PGN">Share PGN</button>
         <button id="theaterBtn" class="tbtn" title="Shortcut: T">Theater</button>
       </div>
 
@@ -109,7 +109,7 @@
         <div id="paneReport" class="tab-pane">
           <div class="rep-head">
             <span>Game Review</span>
-            <span id="repEnginePill" class="rep-pill">SF 19 · D14</span><button id="repShareBtn" class="tbtn" style="margin-left:auto;font-size:11.5px;">Share PNG</button>
+            <span id="repEnginePill" class="rep-pill">SF 19 · D14</span><button id="repShareBtn" class="tbtn" style="margin-left:auto;font-size:11.5px;">Share PGN</button>
           </div>
 
           <div class="coach-hero">
@@ -334,36 +334,23 @@
     </div>
   </div>
 
-    <!-- Easy Share Modal (Board PNG, Review Card PNG, PGN, Link) -->
+    <!-- Simple Share PGN Modal -->
   <div id="shareModal" class="modal-bg">
     <div class="share-card">
       <div class="share-head">
-        <span>Share Game &amp; Snapshot</span>
+        <span>Share PGN</span>
         <button id="closeShareBtn" class="tbtn">Close</button>
       </div>
-      <div class="share-tabs">
-        <button id="shareTabBoard" class="btn primary">Board PNG</button>
-        <button id="shareTabReport" class="btn">Review Card PNG</button>
-      </div>
-      <div id="sharePreview" class="share-preview">
-        <span style="font-size:12px;color:var(--muted);">Rendering PNG preview...</span>
-      </div>
-      <div class="row2">
-        <button id="downloadPngBtn" class="gold-cta">Download PNG</button>
-        <button id="copyPngBtn" class="btn">Copy PNG Image</button>
-      </div>
-      <div class="share-row3">
-        <button id="shareCopyPgnBtn" class="btn subtle">Copy PGN</button>
-        <button id="shareDlPgnBtn" class="btn subtle">Save .pgn</button>
-        <button id="shareLinkBtn" class="btn subtle">Copy Link</button>
-      </div>
+      <textarea id="sharePgnOutput" class="pgn-share-out" readonly placeholder="Play or import a game to see its PGN here."></textarea>
+      <button id="copyPgnModalBtn" class="gold-cta">Copy PGN</button>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="/public/app.js?v=10"></script>
+  <script type="module" src="/public/app.js?v=11"></script>
 </body>
 </html>
+
 
 
 
