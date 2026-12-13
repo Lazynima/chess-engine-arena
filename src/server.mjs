@@ -77,16 +77,29 @@ http.createServer(async (req, res) => {
       const db = readDb();
       if (!db.users[user]) db.users[user] = [];
       const entry = {
-        id: Date.now().toString(36),
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
         title: String(body.title || `Game (${body.moves.length} plies)`).slice(0, 80),
-        result: String(body.result || '*').slice(0, 32),
+        result: String(body.result || '*').slice(0, 40),
         moves: body.moves,
         savedAt: new Date().toISOString(),
       };
       db.users[user].unshift(entry);
-      db.users[user] = db.users[user].slice(0, 30);
+      db.users[user] = db.users[user].slice(0, 40);
       writeDb(db);
       return sendJson(res, 201, { game: entry });
+    }
+
+    const delMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)$/i);
+    if (delMatch && req.method === 'DELETE') {
+      const user = (url.searchParams.get('user') || '').trim().toLowerCase();
+      const id = delMatch[1];
+      if (!user) return sendJson(res, 400, { error: 'Username required' });
+      const db = readDb();
+      if (db.users[user]) {
+        db.users[user] = db.users[user].filter((g) => g.id !== id);
+        writeDb(db);
+      }
+      return sendJson(res, 200, { ok: true });
     }
 
     // --- Friend Rooms ---
@@ -131,7 +144,7 @@ http.createServer(async (req, res) => {
     const ccMatch = pathname.match(/^\/api\/chesscom\/([a-zA-Z0-9_-]{2,40})$/);
     if (ccMatch && req.method === 'GET') {
       const username = ccMatch[1].toLowerCase();
-      const headers = { 'User-Agent': 'ObsidianChessArena/1.0 (local-dev)' };
+      const headers = { 'User-Agent': 'ObsidianChessArena/2.0 (local-studio)' };
       const archRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(username)}/games/archives`, { headers });
       if (!archRes.ok) {
         return sendJson(res, archRes.status, { error: `Chess.com player "${username}" not found` });
@@ -141,7 +154,7 @@ http.createServer(async (req, res) => {
       if (archives.length === 0) return sendJson(res, 200, { games: [] });
 
       const collected = [];
-      for (let i = archives.length - 1; i >= 0 && collected.length < 12; i--) {
+      for (let i = archives.length - 1; i >= 0 && collected.length < 15; i--) {
         const gRes = await fetch(archives[i], { headers });
         if (!gRes.ok) continue;
         const gData = await gRes.json();
@@ -150,13 +163,15 @@ http.createServer(async (req, res) => {
           collected.push({
             white: g.white?.username || 'White',
             whiteRating: g.white?.rating || '',
+            whiteResult: g.white?.result || '',
             black: g.black?.username || 'Black',
             blackRating: g.black?.rating || '',
+            blackResult: g.black?.result || '',
             timeClass: g.time_class || 'chess',
             endTime: g.end_time || 0,
             pgn: g.pgn,
           });
-          if (collected.length >= 12) break;
+          if (collected.length >= 15) break;
         }
       }
       return sendJson(res, 200, { games: collected });
@@ -180,5 +195,5 @@ http.createServer(async (req, res) => {
     sendJson(res, 500, { error: err.message || 'Server error' });
   }
 }).listen(PORT, () => {
-  console.log(`Obsidian Chess Arena running at http://localhost:${PORT}`);
+  console.log(`Obsidian Chess Studio running at http://localhost:${PORT}`);
 });
