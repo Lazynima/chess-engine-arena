@@ -1,0 +1,14 @@
+﻿{
+  "name": "chess-engine-arena",
+  "version": "0.1.0",
+  "description": "Module 1: Deterministic chess board state, FEN parser, and legal move generator",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-strip-types --test tests/board.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
