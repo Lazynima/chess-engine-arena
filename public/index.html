@@ -614,6 +614,7 @@
         <button id="analyzeBtn" class="analyze">Full Game Review (Stockfish)</button>
         <button id="flipBtn">Flip Board</button>
         <button id="undoBtn">Undo Move</button>
+        <button id="simBtn" class="analyze" style="background:#3b2f63;border-color:#a78bfa;">Load Saved 79-Move Game &amp; Review</button>
         <button id="newBtn" class="primary">New Game</button>
       </div>
     </div>
@@ -1349,9 +1350,54 @@
       if (e.key === 'ArrowRight') jumpToPly(viewPly + 1);
     });
 
+    const SAVED_GAME_UCI = [
+      'e2e4','e7e5','d2d4','d8e7','d4e5','d7d6','e5d6','e7e4','d1e2','e4e2',
+      'g1e2','f8d6','b1c3','b8c6','c3b5','c8e6','b5d6','c7d6','c1f4','d6d5',
+      'e1c1','h7h6','f4e3','g8e7','b2b3','e8g8','e3c5','f8d8','e2d4','d8c8',
+      'd4c6','e7c6','c1b2','f7f6','f2f4','a7a5','a2a3','c6d8','c5b6','d8f7',
+      'f1d3','c8c6','b6f2','f7d6','h1e1','e6g4','d1c1','a8c8','h2h3','g4f5',
+      'd3f5','d6f5','e1d1','c8e8','d1d5','e8e2','f2a7','f5g3','d5a5','e2g2',
+      'f4f5','g2d2','a5b5','g3e2','a7e3','d2d7','c1e1','e2c3','b5c5','c3d1',
+      'b2a2','c6d6','e3f4','d6d4','f4c1','g8h7','a3a4','h6h5','a2b1','d4h4',
+      'c5c8','h4h3','e1e8','g7g5','e8h8','h7g7','c8g8','g7f7','g8f8','f7g7',
+      'f8g8','g7f7','g8g6','d1c3','b1a1','d7d1','h8h7','f7f8','a1b2','c3d5',
+      'g6h6','h3f3','h7b7','f8g8','a4a5','f3f1','b7b8','g8g7','b8h8','f1f5',
+      'h8h7','g7g8','a5a6','d5f4','b3b4','d1d6','a6a7','d6a6','c1e3','f4d5',
+      'e3c5','f5f4','b2b3','h5h4','b4b5','a6a5','h7b7','f4f3','b3c4','d5e3',
+      'c5e3','f3e3','h6g6','g8h8','g6h6','h8g8','h6g6','g8f8','g6f6','f8g8',
+      'f6a6','e3e8','b7b8','g8g7','b8e8','a5a6','b5a6','g7f6','a7a8q','g5g4',
+      'a8e4','g4g3','e8e6','f6g7','e4g6','g7h8','e6e8'
+    ];
+
+    function loadSavedGame(autoReview = true) {
+      board = new ChessBoard();
+      history = [];
+      moveRatings = [];
+      selectedIdx = null;
+      for (const uci of SAVED_GAME_UCI) {
+        const legal = board.getLegalMoves();
+        const match = legal.find((m) => moveToUci(m) === uci);
+        if (!match) {
+          console.error('Illegal move in simulation:', uci);
+          break;
+        }
+        board.applyMove(match);
+        history.push(match);
+      }
+      viewPly = history.length;
+      render();
+      if (autoReview) runFullGameReview();
+    }
+
+    document.getElementById('simBtn').onclick = () => loadSavedGame(true);
+
     render();
     initLiveWorker();
+    if (new URLSearchParams(window.location.search).get('sim') === '1') {
+      loadSavedGame(true);
+    }
   </script>
 </body>
 </html>
+
 
