@@ -144,7 +144,7 @@ http.createServer(async (req, res) => {
     const ccMatch = pathname.match(/^\/api\/chesscom\/([a-zA-Z0-9_-]{2,40})$/);
     if (ccMatch && req.method === 'GET') {
       const username = ccMatch[1].toLowerCase();
-      const headers = { 'User-Agent': 'ObsidianChessArena/2.0 (local-studio)' };
+      const headers = { 'User-Agent': 'KadenceChess/1.0 (local-studio)' };
       const archRes = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(username)}/games/archives`, { headers });
       if (!archRes.ok) {
         return sendJson(res, archRes.status, { error: `Chess.com player "${username}" not found` });
@@ -195,5 +195,6 @@ http.createServer(async (req, res) => {
     sendJson(res, 500, { error: err.message || 'Server error' });
   }
 }).listen(PORT, () => {
-  console.log(`Obsidian Chess Studio running at http://localhost:${PORT}`);
+  console.log(`Kadence Chess running at http://localhost:${PORT}`);
 });
+
