@@ -2,7 +2,7 @@
 import {
   RATING_META, getRatingBadgeSvg, getPieceSvg, moveToUci,
   moveToSan, uciToSanOnBoard, sanToLegalMove, playSfx, DEMO_GAME_UCI,
-} from '/public/ui-helpers.js?v=5';
+} from '/public/ui-helpers.js?v=6';
 
 const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const MINI = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
@@ -826,7 +826,13 @@ $('zenBtn').onclick = () => {
 
 $('optLiveEngine').onchange = (e) => { engineAlwaysOn = e.target.checked; syncEngineVisibility(); };
 $('optSound').onchange = (e) => { soundOn = e.target.checked; };
-$('themeSelect').onchange = (e) => { document.body.dataset.theme = e.target.value; };
+const savedTheme = localStorage.getItem('kadence_theme') || 'walnut';
+document.body.dataset.theme = savedTheme;
+$('themeSelect').value = savedTheme;
+$('themeSelect').onchange = (e) => {
+  document.body.dataset.theme = e.target.value;
+  localStorage.setItem('kadence_theme', e.target.value);
+};
 $('analyzeBtn').onclick = runReview;
 $('flipBtn').onclick = () => { flipped = !flipped; render(); };
 $('newBtn').onclick = () => { activeRoom = null; updateModeTag(); resetGame(); };
@@ -869,4 +875,5 @@ if (params.get('room')) {
     if (d) enterRoom(d.code, d.hostColor === 'w' ? 'b' : 'w');
   });
 }
+
 

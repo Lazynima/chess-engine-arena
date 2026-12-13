@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kadence — Chess</title>
-  <link rel="stylesheet" href="/public/style.css?v=5" />
+  <link rel="stylesheet" href="/public/style.css?v=6" />
 </head>
-<body data-theme="stone">
+<body data-theme="walnut">
   <!-- Floating Theater Controls (Visible Only in Theater Mode) -->
   <div class="theater-hud">
     <button id="zenBtn" class="tbtn">Hide Panel</button>
@@ -215,10 +215,11 @@
         <div class="d-sec">
           <div class="d-lbl">Appearance &amp; Audio</div>
           <select id="themeSelect" class="field">
-            <option value="stone">Warm Stone (Default)</option>
-            <option value="walnut">Matte Walnut</option>
-            <option value="sage">Muted Sage</option>
-            <option value="slate">Soft Slate</option>
+            <option value="walnut" selected>Classic Walnut (Default)</option>
+            <option value="tournament">Tournament Green</option>
+            <option value="mahogany">Royal Mahogany</option>
+            <option value="marble">Emerald Marble</option>
+            <option value="ocean">Midnight Ocean</option>
           </select>
           <label class="toggle-row">
             <span>Move &amp; Check Sounds</span>
@@ -230,7 +231,8 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="/public/app.js?v=5"></script>
+  <script type="module" src="/public/app.js?v=6"></script>
 </body>
 </html>
+
 
