@@ -1,9 +1,10 @@
 ﻿{
   "name": "chess-engine-arena",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Module 1: Deterministic chess board state, FEN parser, and legal move generator",
+  "description": "Chess Engine Arena: Deterministic chess board, legal move generator, and web UI",
   "scripts": {
+    "start": "node src/server.mjs",
     "test": "node --test tests/board.test.mjs"
   }
 }
