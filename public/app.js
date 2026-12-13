@@ -1,22 +1,22 @@
 ﻿import { ChessBoard } from '/src/board.mjs';
 import {
-  RATING_META, getRatingBadgeSvg, getPieceSvg, moveToUci,
-  moveToSan, uciToSanOnBoard, sanToLegalMove, playSfx, DEMO_GAME_UCI,
-} from '/public/ui-helpers.js?v=6';
+  RATING_META, getRatingBadgeSvg, getRatingBadgeInnerSvg, OPENING_BOOK,
+  getCoachAvatarSvg, getPieceSvg, moveToUci, moveToSan, uciToSanOnBoard,
+  sanToLegalMove, computeGameInsights, playSfx, DEMO_GAME_UCI,
+} from '/public/ui-helpers.js?v=8';
 
 const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-const MINI = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
 const BOT_NAMES = { 0: 'Casual', 5: 'Club', 12: 'Master', 20: 'Enigma' };
+const STAT_ORDER = ['Brilliant', 'Great', 'Best', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'];
 
 let board = new ChessBoard();
 let flipped = false, selectedIdx = null, viewPly = 0;
 let history = [], sanHistory = [], evalTimeline = [0], moveRatings = [];
 let pendingPromos = null, latestPv = [], autoTimer = null;
+let keyMoments = [], keyMomentCursor = 0;
+let gamePlayers = { white: 'White', black: 'Black' };
 
-// Engine visibility: hidden while playing unless user enables it or game finishes/reviews
-let engineAlwaysOn = false;
-let analysisUnlocked = false;
-let soundOn = true;
+let engineAlwaysOn = false, analysisUnlocked = false, soundOn = true;
 let currentUser = localStorage.getItem('kadence_user') || '';
 
 let botOn = false, botColor = 'b', botSkill = 5, botThinking = false;
@@ -30,10 +30,11 @@ const boardStage = $('boardStage'), boardWrap = $('boardWrap'), boardEl = $('boa
 const evalBar = $('evalBar'), engineWrap = $('engineWrap');
 const arrowLayer = $('arrowLayer'), userArrowLayer = $('userArrowLayer');
 const statusRow = $('statusRow'), statusTxt = $('statusTxt'), plyTxt = $('plyTxt');
-const movesBox = $('movesBox'), reviewBar = $('reviewBar'), analyzeBtn = $('analyzeBtn');
-const evalGraph = $('evalGraph'), graphTip = $('graphTip');
+const movesBox = $('movesBox'), stripMoves = $('stripMoves');
+const reportGraph = $('reportGraph'), reportGraphTip = $('reportGraphTip');
 
 const isEngineVisible = () => engineAlwaysOn || analysisUnlocked;
+const cpToWin = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
 
 let toastTimer = null;
 function toast(msg) {
@@ -41,15 +42,29 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
+// --- Tabs (Report / Analysis / Insights) ---
+function switchTab(name) {
+  const map = { report: ['tabBtnReport', 'paneReport'], analysis: ['tabBtnAnalysis', 'paneAnalysis'], insights: ['tabBtnInsights', 'paneInsights'] };
+  for (const [k, [btnId, paneId]] of Object.entries(map)) {
+    $(btnId).classList.toggle('active', k === name);
+    $(paneId).classList.toggle('active', k === name);
+  }
+}
+$('tabBtnReport').onclick = () => switchTab('report');
+$('tabBtnAnalysis').onclick = () => switchTab('analysis');
+$('tabBtnInsights').onclick = () => switchTab('insights');
+
+// --- Dynamic Board Sizing (Normal & Theater Mode) ---
 function fitBoard() {
   const rect = boardStage.getBoundingClientRect();
-  const barW = isEngineVisible() ? 34 : 0;
+  const barW = isEngineVisible() ? 32 : 0;
   const size = Math.max(240, Math.min(Math.floor(rect.height), Math.floor(rect.width - barW)));
   boardWrap.style.width = `${size}px`;
   boardWrap.style.height = `${size}px`;
   evalBar.style.height = `${size}px`;
-  $('topStrip').style.width = `${size + barW}px`;
-  $('botStrip').style.width = `${size + barW}px`;
+  const totalW = size + barW;
+  $('boardHeader').style.width = `${totalW}px`;
+  $('moveStripBar').style.width = `${totalW}px`;
 }
 new ResizeObserver(fitBoard).observe(boardStage);
 window.addEventListener('resize', fitBoard);
@@ -58,13 +73,8 @@ function syncEngineVisibility() {
   const show = isEngineVisible();
   evalBar.classList.toggle('hidden', !show);
   engineWrap.classList.toggle('hidden', !show);
-  if (!show) {
-    liveWorker?.postMessage('stop');
-    arrowLayer.innerHTML = '';
-    latestPv = [];
-  } else {
-    triggerLive();
-  }
+  if (!show) { liveAccept = false; liveWorker?.postMessage('stop'); arrowLayer.innerHTML = ''; latestPv = []; }
+  else triggerLive();
   fitBoard();
 }
 
@@ -86,32 +96,35 @@ function updateModeTag() {
   else $('modeTag').textContent = 'Local';
 }
 
-function updateStrips(b) {
-  const start = { p: 8, n: 2, b: 2, r: 2, q: 1 };
-  const cur = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+function resolvePlayerNames() {
+  const botLbl = BOT_NAMES[botSkill] || 'Engine';
+  const w = gamePlayers.white !== 'White' ? gamePlayers.white : (botOn && botColor === 'w' ? botLbl : (currentUser || 'White'));
+  const b = gamePlayers.black !== 'Black' ? gamePlayers.black : (botOn && botColor === 'b' ? botLbl : 'Black');
+  return { w, b };
+}
+
+function updatePlayerHeader(b) {
   let wm = 0, bm = 0;
   for (const sq of b.squares) {
     if (!sq || sq.type === 'k') continue;
-    cur[sq.color][sq.type]++;
     if (sq.color === 'w') wm += PVAL[sq.type]; else bm += PVAL[sq.type];
   }
-  const cap = (c) => ['q','r','b','n','p'].map((t) => MINI[t].repeat(Math.max(0, start[t] - cur[c][t]))).join('');
-  const diff = wm - bm, topW = flipped;
-  const botLbl = BOT_NAMES[botSkill] || 'Engine';
-  const wName = botOn && botColor === 'w' ? botLbl : (currentUser ? currentUser : 'White');
-  const bName = botOn && botColor === 'b' ? botLbl : 'Black';
+  const diff = wm - bm;
+  const { w, b: bl } = resolvePlayerNames();
 
-  $('topSq').className = `psq ${topW ? 'w' : 'b'}`;
-  $('topName').textContent = topW ? wName : bName;
-  $('botSq').className = `psq ${topW ? 'b' : 'w'}`;
-  $('botName').textContent = topW ? bName : wName;
-  $('topStrip').classList.toggle('turn', b.turn === (topW ? 'w' : 'b'));
-  $('botStrip').classList.toggle('turn', b.turn === (topW ? 'b' : 'w'));
+  $('whiteName').textContent = w;
+  $('whiteAv').textContent = w[0] || 'W';
+  $('blackName').textContent = bl;
+  $('blackAv').textContent = bl[0] || 'B';
+  $('whiteCap').textContent = diff > 0 ? `+${diff}` : '';
+  $('blackCap').textContent = diff < 0 ? `+${-diff}` : '';
+  $('whitePill').classList.toggle('active', b.turn === 'w');
+  $('blackPill').classList.toggle('active', b.turn === 'b');
 
-  const wHtml = `<span>${cap('b')}</span>${diff > 0 ? `<span class="mat-num">+${diff}</span>` : ''}`;
-  const bHtml = `<span>${cap('w')}</span>${diff < 0 ? `<span class="mat-num">+${-diff}</span>` : ''}`;
-  $('topCap').innerHTML = topW ? wHtml : bHtml;
-  $('botCap').innerHTML = topW ? bHtml : wHtml;
+  $('repWName').textContent = w;
+  $('repWAv').textContent = w[0] || 'W';
+  $('repBName').textContent = bl;
+  $('repBAv').textContent = bl[0] || 'B';
 }
 
 function updateEvalBar(whiteCp, mateIn = null) {
@@ -132,7 +145,7 @@ function sqCenter(idx) {
 
 function drawEngineArrows(lines) {
   if (!isEngineVisible() || !lines?.length) { arrowLayer.innerHTML = ''; return; }
-  const cols = ['#38bdf8', '#c9a66b', '#a78bfa'], ws = [14, 10, 8], ops = [0.85, 0.7, 0.55];
+  const cols = ['#38bdf8', '#eab308', '#a78bfa'], ws = [14, 10, 8], ops = [0.86, 0.72, 0.56];
   let svg = '<defs>' + cols.map((c, i) => `<marker id="ea${i}" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto"><polygon points="0 0, 4 2, 0 4" fill="${c}"/></marker>`).join('') + '</defs>';
   for (let i = Math.min(2, lines.length - 1); i >= 0; i--) {
     const u = lines[i]?.uci; if (!u || u.length < 4) continue;
@@ -146,11 +159,11 @@ function drawEngineArrows(lines) {
 
 function drawUserArrows() {
   if (!userArrows.length) { userArrowLayer.innerHTML = ''; return; }
-  let svg = `<defs><marker id="ua" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto"><polygon points="0 0, 4 2, 0 4" fill="#e05252"/></marker></defs>`;
+  let svg = `<defs><marker id="ua" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto"><polygon points="0 0, 4 2, 0 4" fill="#e04f4f"/></marker></defs>`;
   for (const a of userArrows) {
     const p1 = sqCenter(a.from), p2 = sqCenter(a.to);
     const dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.hypot(dx, dy) || 1;
-    svg += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x - (dx / len) * 23}" y2="${p2.y - (dy / len) * 23}" stroke="#e05252" stroke-width="13" stroke-linecap="round" opacity="0.82" marker-end="url(#ua)"/>`;
+    svg += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x - (dx / len) * 23}" y2="${p2.y - (dy / len) * 23}" stroke="#e04f4f" stroke-width="13" stroke-linecap="round" opacity="0.82" marker-end="url(#ua)"/>`;
   }
   userArrowLayer.innerHTML = svg;
 }
@@ -170,7 +183,6 @@ function renderPvSlots(lines, depth) {
     const evTxt = l.mateIn !== null
       ? `Mate in ${Math.abs(l.mateIn)} (${l.mateIn > 0 ? 'White' : 'Black'})`
       : (Math.abs(p) < 0.15 ? 'Equal (0.00)' : `+${Math.abs(p).toFixed(2)} to ${p > 0 ? 'White' : 'Black'}`);
-    const evCls = l.mateIn !== null ? (l.mateIn > 0 ? 'w' : 'b') : (p >= 0.15 ? 'w' : p <= -0.15 ? 'b' : '');
     let gap = 'Best', gCls = 'best';
     if (i > 0 && top) {
       if (top.mateIn !== null && l.mateIn === null) { gap = 'Miss M'; gCls = 'bad'; }
@@ -180,12 +192,14 @@ function renderPvSlots(lines, depth) {
         gCls = Math.abs(d) >= 1.0 ? 'bad' : 'drop';
       }
     }
-    el.innerHTML = `<span class="pv-idx">${i + 1}</span><span class="pv-san">${l.san}</span><span class="pv-ev ${evCls}">${evTxt}</span><span class="pv-gap ${gCls}">${gap}</span>`;
+    el.innerHTML = `<span class="pv-idx">${i + 1}</span><span class="pv-san">${l.san}</span><span class="pv-ev ${p >= 0.15 ? 'w' : ''}">${evTxt}</span><span class="pv-gap ${gCls}">${gap}</span>`;
   }
   if (top) {
     updateEvalBar(top.whiteCp, top.mateIn);
-    evalTimeline[viewPly] = top.whiteCp;
-    renderGraph();
+    if (!moveRatings.length) {
+      evalTimeline[viewPly] = top.whiteCp;
+      renderReportGraph();
+    }
   }
   drawEngineArrows(lines);
 }
@@ -198,73 +212,92 @@ for (let i = 0; i < 3; i++) {
   });
 }
 
-function updateCoach() {
+function updateMiniCoach() {
   const box = $('coachBox');
   if (viewPly === 0 || !moveRatings[viewPly - 1]) { box.style.display = 'none'; return; }
   const r = moveRatings[viewPly - 1];
   box.style.display = 'flex';
-  $('coachIc').innerHTML = getRatingBadgeSvg(r.label, 30);
+  $('coachIc').innerHTML = getRatingBadgeSvg(r.label, 28);
   $('coachT').textContent = `${sanHistory[viewPly - 1]} · ${RATING_META[r.label].title}`;
-  $('coachD').textContent = ['Brilliant', 'Great', 'Best'].includes(r.label)
-    ? 'Strongest move in this position.'
-    : `Lost ${r.winDrop.toFixed(1)}% win chance · Best was ${r.bestSan || r.bestUci}`;
+  $('coachD').textContent = r.label === 'Book'
+    ? 'Standard opening theory.'
+    : ['Brilliant', 'Great', 'Best'].includes(r.label)
+      ? 'Strongest move in this position.'
+      : `Lost ${r.winDrop.toFixed(1)}% win chance · Best was ${r.bestSan || r.bestUci}`;
 }
 
-// Advantage Timeline with Color-Coded Move Points (Red = Blunder, Orange = Mistake, etc.)
-function renderGraph() {
-  const n = Math.max(2, history.length + 1), W = 320, H = 74, padX = 8, padY = 8;
-  const usableW = W - padX * 2, mid = H / 2, amp = mid - padY;
+// Win-Probability Split Graph with Native SVG Move Rating Badges
+function renderReportGraph() {
+  const n = Math.max(2, history.length + 1), W = 360, H = 86, padY = 6, mid = H / 2;
   const coords = [];
   for (let i = 0; i < n; i++) {
-    const cp = Math.max(-700, Math.min(700, evalTimeline[i] ?? 0));
-    coords.push({ x: padX + (i / (n - 1)) * usableW, y: mid - (cp / 700) * amp });
+    const win = cpToWin(evalTimeline[i] ?? 0);
+    const x = (i / (n - 1)) * W;
+    const y = padY + ((100 - win) / 100) * (H - padY * 2);
+    coords.push({ x, y });
   }
   const poly = coords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const curX = coords[Math.min(viewPly, coords.length - 1)].x;
 
-  let dots = '';
+  let markers = '';
   for (let ply = 1; ply <= history.length; ply++) {
     const r = moveRatings[ply - 1];
     if (!r) continue;
-    const m = RATING_META[r.label];
+    if (!['Blunder', 'Miss', 'Mistake', 'Inaccuracy', 'Brilliant', 'Great'].includes(r.label)) continue;
     const p = coords[ply];
-    const isMajor = ['Blunder', 'Mistake', 'Inaccuracy', 'Brilliant', 'Great'].includes(r.label);
-    const rad = r.label === 'Blunder' ? 5 : (isMajor ? 4 : 2.3);
-    const stroke = isMajor ? '#111114' : 'none';
-    dots += `<circle class="gdot" data-ply="${ply}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rad}" fill="${m.dot}" stroke="${stroke}" stroke-width="1.3"><title>Move ${Math.ceil(ply / 2)}: ${sanHistory[ply - 1]} (${m.title})</title></circle>`;
+    const scale = (r.label === 'Blunder' || r.label === 'Miss') ? 0.46 : 0.40;
+    const rad = 16 * scale;
+    const cx = Math.max(rad + 2, Math.min(W - rad - 2, p.x));
+    const cy = Math.max(rad + 2, Math.min(H - rad - 2, p.y));
+    markers += `<g class="gdot" data-ply="${ply}" transform="translate(${cx.toFixed(1)},${cy.toFixed(1)}) scale(${scale}) translate(-16,-16)" style="cursor:pointer;"><title>Move ${Math.ceil(ply / 2)}: ${sanHistory[ply - 1]} (${r.label})</title>${getRatingBadgeInnerSvg(r.label, true)}</g>`;
   }
 
-  evalGraph.innerHTML =
-    `<rect x="0" y="0" width="${W}" height="${mid}" fill="rgba(230,230,233,0.03)"/>` +
-    `<line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="#2e2e36" stroke-width="1"/>` +
-    `<polygon points="${padX},${mid} ${poly} ${W - padX},${mid}" fill="rgba(230,230,233,0.14)"/>` +
-    `<polyline points="${poly}" fill="none" stroke="#c9c9d2" stroke-width="1.6" stroke-linejoin="round"/>` +
-    `<line x1="${curX.toFixed(1)}" y1="2" x2="${curX.toFixed(1)}" y2="${H - 2}" stroke="#c9a66b" stroke-width="1.8"/>` +
-    dots;
+  reportGraph.innerHTML =
+    `<rect x="0" y="0" width="${W}" height="${H}" fill="#2b2b30"/>` +
+    `<polygon points="0,${H} ${poly} ${W},${H}" fill="#f1f1f4"/>` +
+    `<line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="rgba(128,128,138,0.45)" stroke-width="1"/>` +
+    `<polyline points="${poly}" fill="none" stroke="#8f8f99" stroke-width="1.4" stroke-linejoin="round"/>` +
+    `<line x1="${curX.toFixed(1)}" y1="0" x2="${curX.toFixed(1)}" y2="${H}" stroke="#eab308" stroke-width="2"/>` +
+    markers;
 
   const curCp = evalTimeline[viewPly] ?? 0;
   const curR = viewPly > 0 ? moveRatings[viewPly - 1] : null;
-  const evTxt = Math.abs(curCp) >= 9000 ? (curCp > 0 ? 'Mate W' : 'Mate B') : `${curCp >= 0 ? '+' : ''}${(curCp / 100).toFixed(2)}`;
-  graphTip.textContent = curR ? `${sanHistory[viewPly - 1]} (${curR.label}) · ${evTxt}` : evTxt;
+  const evTxt = Math.abs(curCp) >= 9000 ? (curCp > 0 ? 'Mate (W)' : 'Mate (B)') : `${curCp >= 0 ? '+' : ''}${(curCp / 100).toFixed(2)}`;
+  reportGraphTip.textContent = curR ? `${sanHistory[viewPly - 1]} (${curR.label}) · ${evTxt}` : evTxt;
 }
 
-evalGraph.addEventListener('click', (e) => {
+reportGraph.addEventListener('click', (e) => {
   if (!history.length) return;
   const dot = e.target.closest('.gdot');
   if (dot) return jumpTo(Number(dot.dataset.ply));
-  const r = evalGraph.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (e.clientX - r.left - 8) / Math.max(1, r.width - 16)));
-  jumpTo(Math.round(ratio * history.length));
-});
-evalGraph.addEventListener('mousemove', (e) => {
-  const dot = e.target.closest('.gdot');
-  if (!dot) return;
-  const ply = Number(dot.dataset.ply);
-  const r = moveRatings[ply - 1];
-  if (r) graphTip.textContent = `Move ${Math.ceil(ply / 2)}: ${sanHistory[ply - 1]} — ${r.label}`;
+  const r = reportGraph.getBoundingClientRect();
+  jumpTo(Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * history.length));
 });
 
-function renderMoves() {
+function renderEmptyStatTable() {
+  $('repStatsBody').innerHTML = STAT_ORDER.map((k) =>
+    `<div class="stat-row"><span class="stat-num zero">0</span><span class="stat-mid">${getRatingBadgeSvg(k, 18)}<span>${k}</span></span><span class="stat-num zero">0</span></div>`
+  ).join('');
+}
+
+function renderHorizontalStrip() {
+  stripMoves.innerHTML = '';
+  if (!history.length) {
+    stripMoves.innerHTML = '<span style="font-size:12px;color:var(--muted);padding:0 6px;">Play a move or import a game...</span>';
+    return;
+  }
+  for (let i = 0; i < history.length; i++) {
+    const el = document.createElement('div');
+    el.className = `strip-item${viewPly === i + 1 ? ' cur' : ''}`;
+    const r = moveRatings[i];
+    el.innerHTML = `<span>${sanHistory[i]}</span>${r ? getRatingBadgeSvg(r.label, 16) : ''}`;
+    el.onclick = () => jumpTo(i + 1);
+    stripMoves.appendChild(el);
+  }
+  stripMoves.querySelector('.cur')?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+}
+
+function renderMovesSheet() {
   movesBox.innerHTML = '';
   for (let i = 0; i < history.length; i += 2) {
     const row = document.createElement('div'); row.className = 'mrow';
@@ -274,7 +307,7 @@ function renderMoves() {
       if (!history[ply]) { row.appendChild(cell); continue; }
       cell.className = `mcell${viewPly === ply + 1 ? ' cur' : ''}`;
       const r = moveRatings[ply];
-      cell.innerHTML = `<span>${sanHistory[ply]}</span>${r ? getRatingBadgeSvg(r.label, 20) : ''}`;
+      cell.innerHTML = `<span>${sanHistory[ply]}</span>${r ? getRatingBadgeSvg(r.label, 19) : ''}`;
       cell.onclick = () => jumpTo(ply + 1);
       row.appendChild(cell);
     }
@@ -293,7 +326,7 @@ function render() {
   const inCheck = board.isInCheck(board.turn);
   const kingIdx = inCheck ? board.findKing(board.turn) : -1;
 
-  plyTxt.textContent = viewPly < history.length ? `${viewPly}/${history.length}` : `${history.length}`;
+  plyTxt.textContent = viewPly < history.length ? `${viewPly}/${history.length}` : `Ply ${history.length}`;
   if (!legal.length) {
     statusTxt.textContent = inCheck ? `Checkmate · ${board.turn === 'w' ? 'Black' : 'White'} wins` : 'Stalemate · Draw';
     statusRow.className = 'status-row alert';
@@ -343,10 +376,11 @@ function render() {
     sq.addEventListener('pointerdown', (e) => onSqDown(e, idx));
     boardEl.appendChild(sq);
   }
-  updateStrips(board);
-  updateCoach();
-  renderMoves();
-  renderGraph();
+  updatePlayerHeader(board);
+  updateMiniCoach();
+  renderMovesSheet();
+  renderHorizontalStrip();
+  renderReportGraph();
   drawEngineArrows(latestPv);
   drawUserArrows();
 }
@@ -375,8 +409,7 @@ function commitMove(move, external = false) {
   const san = moveToSan(board, move);
   board.applyMove(move);
   history.push(move); sanHistory.push(san); viewPly = history.length;
-  moveRatings = []; reviewBar.classList.remove('open');
-  selectedIdx = null; userMarks.clear(); userArrows = [];
+  moveRatings = []; selectedIdx = null; userMarks.clear(); userArrows = [];
 
   if (board.isInCheck(board.turn)) { playSfx('check', soundOn); checkShake(); }
   else if (isCap) playSfx('capture', soundOn);
@@ -477,25 +510,38 @@ function jumpTo(ply) {
   if (isEngineVisible()) triggerLive();
 }
 
-// --- Stockfish Workers ---
+// --- Stockfish Workers (Strict isready/readyok Synchronization) ---
 function sfWorker() {
   const b = new Blob([`importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`], { type: 'application/javascript' });
   return new Worker(URL.createObjectURL(b));
 }
 
-let liveWorker = null, liveReady = false;
+function waitReady(w) {
+  return new Promise((res) => {
+    const h = (e) => {
+      if (String(e.data || '').trim() === 'readyok') {
+        w.removeEventListener('message', h);
+        res();
+      }
+    };
+    w.addEventListener('message', h);
+    w.postMessage('isready');
+  });
+}
+
+let liveWorker = null, liveReady = false, liveSeq = 0, liveAccept = false, liveTurn = 'w', isReviewing = false;
 function initLive() {
   liveWorker = sfWorker();
   liveWorker.addEventListener('message', (e) => {
     const l = String(e.data || '');
     if (l.includes('uciok')) { liveWorker.postMessage('setoption name MultiPV value 3'); liveReady = true; if (isEngineVisible()) triggerLive(); return; }
-    if (!isEngineVisible()) return;
-    if (l.startsWith('info ') && l.includes(' multipv ') && l.includes(' pv ')) {
+    if (!isEngineVisible() || !liveAccept || isReviewing) return;
+    if (l.startsWith('info ') && l.includes(' multipv ') && l.includes(' pv ') && !l.includes('upperbound') && !l.includes('lowerbound')) {
       const dm = l.match(/depth (\d+)/), mm = l.match(/multipv (\d+)/);
       const cp = l.match(/score cp (-?\d+)/), mt = l.match(/score mate (-?\d+)/);
       const pv = l.match(/ pv ([a-h][1-8][a-h][1-8][qrbn]?)/);
       if (!mm || !pv) return;
-      const sign = board.turn === 'w' ? 1 : -1;
+      const sign = liveTurn === 'w' ? 1 : -1;
       let whiteCp = 0, mateIn = null;
       if (mt) { mateIn = Number(mt[1]) * sign; whiteCp = mateIn > 0 ? 10000 : -10000; }
       else if (cp) whiteCp = Number(cp[1]) * sign;
@@ -507,9 +553,11 @@ function initLive() {
 }
 
 function triggerLive() {
-  if (!isEngineVisible() || !liveReady || !liveWorker) return;
-  liveWorker.postMessage('stop');
+  if (!isEngineVisible() || !liveReady || !liveWorker || isReviewing) return;
+  const seq = ++liveSeq;
+  liveAccept = false;
   latestPv = [];
+  liveWorker.postMessage('stop');
   if (!board.getLegalMoves().length) {
     const s = board.turn === 'w' ? 1 : -1;
     const term = board.isInCheck(board.turn) ? -10000 * s : 0;
@@ -518,8 +566,14 @@ function triggerLive() {
     return;
   }
   const uci = history.slice(0, viewPly).map(moveToUci);
-  liveWorker.postMessage(uci.length ? `position startpos moves ${uci.join(' ')}` : 'position startpos');
-  liveWorker.postMessage('go depth 12');
+  const turnSnap = board.turn;
+  waitReady(liveWorker).then(() => {
+    if (seq !== liveSeq || !isEngineVisible() || isReviewing) return;
+    liveTurn = turnSnap;
+    liveAccept = true;
+    liveWorker.postMessage(uci.length ? `position startpos moves ${uci.join(' ')}` : 'position startpos');
+    liveWorker.postMessage('go depth 14');
+  });
 }
 
 // --- Bot (Casual / Club / Master / Enigma) ---
@@ -538,6 +592,7 @@ async function requestBotMove() {
   if (!botOn || board.turn !== botColor || !board.getLegalMoves().length) return;
   botThinking = true; render();
   const w = await getBotW(), uci = history.map(moveToUci);
+  await waitReady(w);
   const h = (e) => {
     const l = String(e.data || '');
     if (l.startsWith('bestmove ')) {
@@ -557,10 +612,10 @@ function startBot(humanColor) {
   botColor = humanColor === 'w' ? 'b' : 'w';
   botSkill = Number($('botLevel').value);
   flipped = humanColor === 'b';
+  gamePlayers = { white: 'White', black: 'Black' };
   $('stopBotBtn').style.display = 'block';
-  closeDrawer();
-  resetGame();
-  updateModeTag();
+  closeDrawer(); resetGame(); updateModeTag();
+  switchTab('analysis');
   toast(`Match vs ${BOT_NAMES[botSkill]}`);
   if (botColor === 'w') requestBotMove();
 }
@@ -568,48 +623,93 @@ $('botWhiteBtn').onclick = () => startBot('w');
 $('botBlackBtn').onclick = () => startBot('b');
 $('stopBotBtn').onclick = () => { botOn = false; botThinking = false; $('stopBotBtn').style.display = 'none'; updateModeTag(); render(); };
 
-// --- Full Game Review ---
-const cpToWin = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
-function classify(drop, played, best, bCp, aCp, isW) {
-  const sw = isW ? aCp - bCp : bCp - aCp;
-  if (played === best && sw >= 170) return 'Brilliant';
-  if (played === best && drop <= 0.5 && Math.abs(aCp) >= 150) return 'Great';
+// --- Full Game Review + Report + Insights ---
+function classify(drop, played, best, bCp, aCp, isW, uciPrefix) {
+  if (OPENING_BOOK.has(uciPrefix) && drop <= 5.5) return 'Book';
+  const moverBefore = isW ? bCp : -bCp;
+  const moverAfter = isW ? aCp : -aCp;
+  const sw = moverAfter - moverBefore;
+  if (played === best && sw >= 200 && moverAfter >= 150) return 'Brilliant';
+  if (played === best && drop <= 0.3 && Math.abs(moverBefore) <= 180 && Math.abs(moverAfter) >= 180) return 'Great';
   if (played === best || drop <= 1.2) return 'Best';
   if (drop <= 3.5) return 'Excellent';
-  if (drop <= 7.0) return 'Good';
-  if (drop <= 13.0) return 'Inaccuracy';
-  if (drop <= 22.0) return 'Mistake';
+  if (drop <= 6.5) return 'Good';
+  if (drop <= 12.0) return 'Inaccuracy';
+  if (moverBefore >= 220 && moverAfter >= -120 && moverAfter <= 150 && drop >= 14.0) return 'Miss';
+  if (drop <= 20.0) return 'Mistake';
   return 'Blunder';
 }
 
-function evalOnce(w, uci, depth = 10) {
+function calcPlayerAccuracy(accs, weights) {
+  if (!accs.length) return 100;
+  let wSum = 0, wTotal = 0, invSum = 0;
+  for (let i = 0; i < accs.length; i++) {
+    wSum += accs[i] * weights[i];
+    wTotal += weights[i];
+    invSum += 1 / Math.max(3.0, accs[i]);
+  }
+  const weightedMean = wTotal > 0 ? wSum / wTotal : 0;
+  const harmonicMean = accs.length / invSum;
+  return Number(((weightedMean + harmonicMean) / 2).toFixed(1));
+}
+
+function estimateRating(acc) {
+  return Math.round(Math.max(400, Math.min(2800, 350 + Math.pow(acc / 100, 1.85) * 2450)) / 50) * 50;
+}
+
+async function evalOnce(w, uci, depth = 12, movetime = 420) {
+  await waitReady(w);
   return new Promise((res) => {
-    let sc = 0, bm = '', done = false;
-    const end = () => { if (done) return; done = true; clearTimeout(t); w.removeEventListener('message', h); res({ score: sc, bestMove: bm }); };
+    let sc = 0, bm = '', hasExact = false, done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(stopTimer);
+      clearTimeout(failTimer);
+      w.removeEventListener('message', h);
+      res({ score: sc, bestMove: bm });
+    };
     const h = (e) => {
       const l = String(e.data || '');
       if (l.startsWith('info ') && l.includes(' score ')) {
-        const cp = l.match(/score cp (-?\d+)/), mt = l.match(/score mate (-?\d+)/);
-        if (cp) sc = Number(cp[1]); else if (mt) sc = Number(mt[1]) > 0 ? 10000 : -10000;
+        const isBound = l.includes('upperbound') || l.includes('lowerbound');
+        if (!isBound || !hasExact) {
+          const cp = l.match(/score cp (-?\d+)/);
+          const mt = l.match(/score mate (-?\d+)/);
+          if (cp) { sc = Number(cp[1]); if (!isBound) hasExact = true; }
+          else if (mt) {
+            const m = Number(mt[1]);
+            sc = m > 0 ? 10000 - m * 10 : -10000 - m * 10;
+            if (!isBound) hasExact = true;
+          }
+        }
       }
       if (l.startsWith('bestmove ')) { bm = l.split(' ')[1] || ''; end(); }
     };
-    const t = setTimeout(() => { w.postMessage('stop'); end(); }, 3500);
+    const stopTimer = setTimeout(() => { w.postMessage('stop'); }, movetime + 1800);
+    const failTimer = setTimeout(end, movetime + 4500);
     w.addEventListener('message', h);
     w.postMessage(uci.length ? `position startpos moves ${uci.join(' ')}` : 'position startpos');
-    w.postMessage(`go depth ${depth}`);
+    w.postMessage(`go depth ${depth} movetime ${movetime}`);
   });
 }
 
 let revW = null;
 async function runReview() {
   if (!history.length) return toast('Play or import a game first.');
+  isReviewing = true;
+  liveAccept = false;
+  liveWorker?.postMessage('stop');
   analysisUnlocked = true;
   syncEngineVisibility();
+  switchTab('report');
+
   if (revW) { revW.terminate(); revW = null; }
-  analyzeBtn.disabled = true; analyzeBtn.textContent = 'Reviewing...';
-  reviewBar.classList.add('open');
-  reviewBar.innerHTML = '<div style="font-size:12px;color:var(--muted);">Loading Stockfish...</div>';
+  $('analyzeBtn').disabled = true;
+  $('coachActionBtn').disabled = true;
+  const prog = $('reviewProgress');
+  prog.classList.add('show');
+  prog.textContent = 'Starting Stockfish...';
 
   try {
     revW = sfWorker();
@@ -617,46 +717,122 @@ async function runReview() {
       const f = (e) => { if (String(e.data).includes('uciok')) { revW.removeEventListener('message', f); r(); } };
       revW.addEventListener('message', f); revW.postMessage('uci');
     });
+    revW.postMessage('ucinewgame');
+    await waitReady(revW);
 
     const uciList = history.map(moveToUci), evals = [];
     for (let i = 0; i <= uciList.length; i++) {
-      reviewBar.innerHTML = `<div style="font-size:12px;color:var(--accent);">Analyzing move ${i} / ${uciList.length}...</div>`;
+      prog.textContent = `Reviewing move ${i} / ${uciList.length}...`;
       const s = i % 2 === 0 ? 1 : -1, pb = boardAt(i);
       if (!pb.getLegalMoves().length) {
         const term = pb.isInCheck(pb.turn) ? -10000 * s : 0;
         evals.push({ whiteCp: term, bestMove: '', bestSan: '' });
         evalTimeline[i] = term; continue;
       }
-      const res = await evalOnce(revW, uciList.slice(0, i), 10);
+      const res = await evalOnce(revW, uciList.slice(0, i), 12, 420);
       const wCp = res.score * s;
       evals.push({ whiteCp: wCp, bestMove: res.bestMove, bestSan: uciToSanOnBoard(pb, res.bestMove) });
       evalTimeline[i] = wCp;
-      if (i % 4 === 0) renderGraph();
+      if (i % 3 === 0 || i === uciList.length) renderReportGraph();
     }
 
+    const winCurve = evals.map((e) => cpToWin(e.whiteCp));
+    const winSize = Math.max(2, Math.min(8, Math.floor(winCurve.length / 10)));
+    const plyVolatility = (idx) => {
+      const start = Math.max(0, Math.min(winCurve.length - winSize, idx - Math.floor(winSize / 2)));
+      const slice = winCurve.slice(start, start + winSize);
+      const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+      const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / slice.length;
+      return Math.max(0.5, Math.min(12, Math.sqrt(variance)));
+    };
+
     moveRatings = [];
-    let wS = 0, wN = 0, bS = 0, bN = 0;
-    const cnt = { Brilliant: 0, Great: 0, Best: 0, Excellent: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0 };
+    const wAccs = [], wWeights = [], bAccs = [], bWeights = [];
+    const wCnt = {}, bCnt = {};
+    for (const k of STAT_ORDER) { wCnt[k] = 0; bCnt[k] = 0; }
+
     for (let i = 0; i < uciList.length; i++) {
       const isW = i % 2 === 0, bCp = evals[i].whiteCp, aCp = evals[i + 1].whiteCp;
-      const drop = Math.max(0, (isW ? cpToWin(bCp) : 100 - cpToWin(bCp)) - (isW ? cpToWin(aCp) : 100 - cpToWin(aCp)));
-      const label = classify(drop, uciList[i], evals[i].bestMove, bCp, aCp, isW);
-      cnt[label]++;
+      const winB = isW ? winCurve[i] : 100 - winCurve[i];
+      const winA = isW ? winCurve[i + 1] : 100 - winCurve[i + 1];
+      const drop = Math.max(0, winB - winA);
+      const prefix = uciList.slice(0, i + 1).join(' ');
+      const label = classify(drop, uciList[i], evals[i].bestMove, bCp, aCp, isW, prefix);
       moveRatings.push({ label, winDrop: drop, bestUci: evals[i].bestMove, bestSan: evals[i].bestSan, afterCp: aCp });
-      const acc = Math.min(100, Math.max(0, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
-      if (isW) { wS += acc; wN++; } else { bS += acc; bN++; }
+      if (label in wCnt) (isW ? wCnt : bCnt)[label]++;
+
+      if (label !== 'Book') {
+        const acc = Math.min(100, Math.max(0, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
+        const vol = plyVolatility(i);
+        if (isW) { wAccs.push(acc); wWeights.push(vol); }
+        else { bAccs.push(acc); bWeights.push(vol); }
+      }
     }
-    const chips = Object.entries(cnt).filter(([, v]) => v > 0).map(([k, v]) => `<span class="tchip">${getRatingBadgeSvg(k, 17)}${v}</span>`).join('');
-    reviewBar.innerHTML = `<div class="acc-row"><span>White <b>${wN ? (wS / wN).toFixed(1) : 100}%</b></span><span>Black <b>${bN ? (bS / bN).toFixed(1) : 100}%</b></span></div><div class="tally">${chips}</div>`;
+
+    const wAcc = calcPlayerAccuracy(wAccs, wWeights);
+    const bAcc = calcPlayerAccuracy(bAccs, bWeights);
+    $('repWAcc').textContent = wAcc.toFixed(1);
+    $('repBAcc').textContent = bAcc.toFixed(1);
+    $('repWRating').textContent = estimateRating(wAcc);
+    $('repBRating').textContent = estimateRating(bAcc);
+
+    $('repStatsBody').innerHTML = STAT_ORDER.map((k) => {
+      const col = RATING_META[k].text;
+      const wv = wCnt[k], bv = bCnt[k];
+      return `<div class="stat-row">` +
+        `<span class="stat-num ${wv ? '' : 'zero'}" style="${wv ? `color:${col}` : ''}">${wv}</span>` +
+        `<span class="stat-mid">${getRatingBadgeSvg(k, 18)}<span>${k}</span></span>` +
+        `<span class="stat-num ${bv ? '' : 'zero'}" style="${bv ? `color:${col}` : ''}">${bv}</span>` +
+      `</div>`;
+    }).join('');
+
+    const ins = computeGameInsights(history, sanHistory, moveRatings, evalTimeline);
+    keyMoments = ins.keyMoments;
+    keyMomentCursor = 0;
+
+    if (keyMoments.length > 0) {
+      $('coachBubbleText').textContent = `I spotted ${keyMoments.length} turning point${keyMoments.length > 1 ? 's' : ''} (${ins.majorCount} major). Step through them to sharpen your play.`;
+      $('coachActionBtn').textContent = 'Show me';
+    } else {
+      $('coachBubbleText').textContent = `Clean game! White ${wAcc.toFixed(1)}% vs Black ${bAcc.toFixed(1)}%.`;
+      $('coachActionBtn').textContent = 'Inspect Lines';
+    }
+
+    $('insightsEmpty').style.display = 'none';
+    $('insightsContent').style.display = 'flex';
+    $('insWinPct').textContent = `White ${ins.whiteWinPct}%`;
+    $('insWinBar').style.width = `${ins.whiteWinPct}%`;
+    $('insOpeningList').innerHTML = ins.opening.map((x) => `<div class="prin-item"><span>${x.label}</span><span class="prin-val ${x.good ? 'good' : 'bad'}">${x.w}</span></div>`).join('');
+    $('insMiddleList').innerHTML = ins.middlegame.map((x) => `<div class="prin-item"><span>${x.label}</span><span class="prin-val ${x.good ? 'good' : 'bad'}">${x.w}</span></div>`).join('');
+    $('insPhaseBody').innerHTML = ins.phases.map((p) =>
+      `<div class="phase-row">` +
+        `<span>${p.w !== null ? `${getRatingBadgeSvg(p.wBadge, 16)} ${p.w}%` : '-'}</span>` +
+        `<span style="color:var(--muted);font-size:12px;">${p.name}</span>` +
+        `<span>${p.b !== null ? `${p.b}% ${getRatingBadgeSvg(p.bBadge, 16)}` : '-'}</span>` +
+      `</div>`
+    ).join('');
+
     render();
-    toast('Game review complete');
+    toast('Game Review complete');
   } catch (err) {
-    reviewBar.innerHTML = `<div style="font-size:12px;color:#f59c9c;">${err.message}</div>`;
+    toast(`Review error: ${err.message}`);
   } finally {
     if (revW) { revW.terminate(); revW = null; }
-    analyzeBtn.disabled = false; analyzeBtn.textContent = 'Review Game (Stockfish)';
+    isReviewing = false;
+    prog.classList.remove('show');
+    $('analyzeBtn').disabled = false;
+    $('coachActionBtn').disabled = false;
+    if (isEngineVisible()) triggerLive();
   }
 }
+$('coachActionBtn').onclick = () => {
+  if (!moveRatings.length) return runReview();
+  if (!keyMoments.length) return switchTab('analysis');
+  const km = keyMoments[keyMomentCursor % keyMoments.length];
+  keyMomentCursor++;
+  jumpTo(km.ply);
+  toast(`Move ${Math.ceil(km.ply / 2)}: ${km.san} (${km.label})`);
+};
 
 // --- Drawer Navigation ---
 function openDrawer(tabId, title) {
@@ -672,10 +848,14 @@ $('closeDrawerBtn').onclick = closeDrawer;
 $('openPlayBtn').onclick = () => openDrawer('tabPlay', 'Play');
 $('openImportBtn').onclick = () => openDrawer('tabImport', 'Import & Export');
 $('openVaultBtn').onclick = () => openDrawer('tabVault', 'Saved Games');
-$('openOptsBtn').onclick = () => openDrawer('tabOpts', 'Options');
+$('openOptsBtn').onclick = () => openDrawer('tabOpts', 'Options & Themes');
 
 // --- PGN, Chess.com, Auth Vault, Friend Rooms ---
-function loadPgn(pgn, autoReview = true) {
+function loadPgn(pgn, autoReview = true, players = null) {
+  const wM = pgn.match(/\[White\s+"([^"]+)"\]/);
+  const bM = pgn.match(/\[Black\s+"([^"]+)"\]/);
+  gamePlayers = players || { white: wM ? wM[1] : 'White', black: bM ? bM[1] : 'Black' };
+
   const toks = pgn.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\([^)]*\)/g, ' ').replace(/\d+\.+/g, ' ').replace(/\b(1-0|0-1|1\/2-1\/2|\*)\b/g, ' ').trim().split(/\s+/).filter(Boolean);
   const tmp = new ChessBoard(), parsed = [], sans = [];
   for (const t of toks) { const m = sanToLegalMove(tmp, t); if (!m) break; sans.push(moveToSan(tmp, m)); tmp.applyMove(m); parsed.push(m); }
@@ -711,7 +891,7 @@ function syncAuth() {
   $('authBox').style.display = currentUser ? 'none' : 'flex';
   $('userPill').classList.toggle('show', Boolean(currentUser));
   if (currentUser) { $('userName').textContent = currentUser; $('userDot').textContent = currentUser[0] || 'U'; }
-  updateStrips(board);
+  updatePlayerHeader(board);
 }
 function doLogin() {
   const v = $('userInput').value.trim(); if (!v) return toast('Enter a username.');
@@ -736,10 +916,10 @@ $('saveVaultBtn').onclick = saveGame;
 
 function enterRoom(code, color) {
   botOn = false; activeRoom = code; myRoomColor = color; flipped = color === 'b';
-  analysisUnlocked = false;
-  updateModeTag(); syncEngineVisibility();
+  analysisUnlocked = false; gamePlayers = { white: 'White', black: 'Black' };
+  updateModeTag(); syncEngineVisibility(); switchTab('analysis');
   const url = `${location.origin}/?room=${code}`;
-  $('roomInfo').innerHTML = `Code: <b style="color:var(--text)">${code}</b><br/>Link: <span style="color:var(--accent)">${url}</span>`;
+  $('roomInfo').innerHTML = `Code: <b style="color:var(--text)">${code}</b><br/>Link: <span style="color:var(--gold)">${url}</span>`;
   navigator.clipboard?.writeText(url).catch(() => {});
   toast(`Room ${code} · Invite link copied`);
   if (roomTimer) clearInterval(roomTimer);
@@ -781,18 +961,18 @@ $('ccBtn').onclick = async () => {
   const list = $('ccList'); list.innerHTML = '<div style="font-size:12px;color:var(--muted);">Fetching...</div>';
   const r = await fetch(`/api/chesscom/${encodeURIComponent(u)}`);
   const d = await r.json();
-  if (!r.ok || !d.games?.length) { list.innerHTML = `<div style="font-size:12px;color:#f59c9c;">${d.error || 'No recent games found.'}</div>`; return; }
+  if (!r.ok || !d.games?.length) { list.innerHTML = `<div style="font-size:12px;color:#fca5a5;">${d.error || 'No recent games found.'}</div>`; return; }
   list.innerHTML = '';
   for (const g of d.games) {
     const it = document.createElement('div'); it.className = 'd-item';
     it.innerHTML = `<div class="d-meta"><div class="d-name">${g.white} (${g.whiteRating}) vs ${g.black} (${g.blackRating})</div><div class="d-sub">${g.timeClass.toUpperCase()}</div></div>`;
     const b = document.createElement('button'); b.className = 'btn'; b.style.padding = '4px 8px'; b.textContent = 'Review';
-    b.onclick = () => loadPgn(g.pgn, true);
+    b.onclick = () => loadPgn(g.pgn, true, { white: `${g.white} (${g.whiteRating})`, black: `${g.black} (${g.blackRating})` });
     it.appendChild(b); list.appendChild(it);
   }
 };
 
-// --- Controls, Options & Real Theater Mode ---
+// --- Controls, Options & Theater Mode ---
 function stopAuto() { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; } $('playBtn').textContent = 'Play'; }
 function toggleAuto() {
   if (autoTimer) return stopAuto();
@@ -804,8 +984,16 @@ function toggleAuto() {
 function resetGame() {
   stopAuto(); board = new ChessBoard(); history = []; sanHistory = []; viewPly = 0;
   moveRatings = []; evalTimeline = [0]; latestPv = []; selectedIdx = null;
-  userMarks.clear(); userArrows = []; reviewBar.classList.remove('open');
+  keyMoments = []; keyMomentCursor = 0;
+  userMarks.clear(); userArrows = [];
   analysisUnlocked = false;
+  $('repWAcc').textContent = '--'; $('repBAcc').textContent = '--';
+  $('repWRating').textContent = '--'; $('repBRating').textContent = '--';
+  $('coachBubbleText').textContent = 'Finish or import a game and run Stockfish Review to inspect your accuracy and turning points.';
+  $('coachActionBtn').textContent = 'Run Game Review';
+  $('insightsEmpty').style.display = 'block';
+  $('insightsContent').style.display = 'none';
+  renderEmptyStatTable();
   syncEngineVisibility(); render();
 }
 
@@ -824,8 +1012,6 @@ $('zenBtn').onclick = () => {
   requestAnimationFrame(fitBoard);
 };
 
-$('optLiveEngine').onchange = (e) => { engineAlwaysOn = e.target.checked; syncEngineVisibility(); };
-$('optSound').onchange = (e) => { soundOn = e.target.checked; };
 const savedTheme = localStorage.getItem('kadence_theme') || 'walnut';
 document.body.dataset.theme = savedTheme;
 $('themeSelect').value = savedTheme;
@@ -833,21 +1019,26 @@ $('themeSelect').onchange = (e) => {
   document.body.dataset.theme = e.target.value;
   localStorage.setItem('kadence_theme', e.target.value);
 };
+
+$('optLiveEngine').onchange = (e) => { engineAlwaysOn = e.target.checked; syncEngineVisibility(); };
+$('optSound').onchange = (e) => { soundOn = e.target.checked; };
 $('analyzeBtn').onclick = runReview;
 $('flipBtn').onclick = () => { flipped = !flipped; render(); };
-$('newBtn').onclick = () => { activeRoom = null; updateModeTag(); resetGame(); };
+$('newBtn').onclick = () => { activeRoom = null; gamePlayers = { white: 'White', black: 'Black' }; updateModeTag(); resetGame(); };
 $('undoBtn').onclick = () => {
   if (!history.length) return;
   stopAuto(); history.pop(); sanHistory.pop();
   if (botOn && board.turn !== botColor && history.length) { history.pop(); sanHistory.pop(); }
   viewPly = history.length; moveRatings = []; evalTimeline = evalTimeline.slice(0, history.length + 1);
-  reviewBar.classList.remove('open'); board = boardAt(viewPly); render();
+  board = boardAt(viewPly); render();
   if (isEngineVisible()) triggerLive();
 };
 $('firstBtn').onclick = () => { stopAuto(); jumpTo(0); };
 $('prevBtn').onclick = () => { stopAuto(); jumpTo(viewPly - 1); };
 $('nextBtn').onclick = () => { stopAuto(); jumpTo(viewPly + 1); };
 $('lastBtn').onclick = () => { stopAuto(); jumpTo(history.length); };
+$('stripPrevBtn').onclick = () => { stopAuto(); jumpTo(viewPly - 1); };
+$('stripNextBtn').onclick = () => { stopAuto(); jumpTo(viewPly + 1); };
 $('playBtn').onclick = toggleAuto;
 
 window.addEventListener('keydown', (e) => {
@@ -863,6 +1054,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 // Boot
+$('coachHeroAv').innerHTML = getCoachAvatarSvg();
+renderEmptyStatTable();
 syncAuth();
 syncEngineVisibility();
 render();
@@ -875,5 +1068,4 @@ if (params.get('room')) {
     if (d) enterRoom(d.code, d.hostColor === 'w' ? 'b' : 'w');
   });
 }
-
 

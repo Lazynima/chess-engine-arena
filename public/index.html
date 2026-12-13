@@ -3,11 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kadence — Chess</title>
-  <link rel="stylesheet" href="/public/style.css?v=6" />
+  <title>Kadence — Chess Studio</title>
+  <link rel="stylesheet" href="/public/style.css?v=9" />
 </head>
 <body data-theme="walnut">
-  <!-- Floating Theater Controls (Visible Only in Theater Mode) -->
   <div class="theater-hud">
     <button id="zenBtn" class="tbtn">Hide Panel</button>
     <button id="exitTheaterBtn" class="tbtn active">Exit Theater (T)</button>
@@ -15,20 +14,19 @@
 
   <div class="shell">
     <header class="topbar">
-      <div class="bar-group">
-        <div class="brand"><span class="brand-dot"></span>KADENCE</div>
+      <div class="bar-grp">
+        <div class="brand"><span class="brand-sq"></span>KADENCE</div>
         <span id="modeTag" class="mode-tag">Local</span>
       </div>
 
-      <div class="bar-group">
+      <div class="bar-grp">
         <button id="openPlayBtn" class="tbtn">Play</button>
         <button id="openImportBtn" class="tbtn">Import</button>
         <button id="openVaultBtn" class="tbtn">Saved</button>
-        <button id="openOptsBtn" class="tbtn">Options</button>
         <button id="theaterBtn" class="tbtn" title="Shortcut: T">Theater</button>
       </div>
 
-      <div class="bar-group">
+      <div class="bar-grp">
         <div id="authBox" class="auth-inline">
           <input id="userInput" placeholder="Username" />
           <button id="loginBtn" class="tbtn active">Sign In</button>
@@ -43,14 +41,24 @@
     </header>
 
     <div class="main">
+      <!-- Board Arena -->
       <main class="arena">
-        <div class="pstrip" id="topStrip">
-          <div class="pstrip-l"><span class="psq b" id="topSq"></span><span id="topName">Black</span></div>
-          <div class="cap-row" id="topCap"></div>
+        <div id="boardHeader" class="board-header">
+          <div id="whitePill" class="p-chip white active">
+            <span id="whiteAv" class="p-av">W</span>
+            <span id="whiteName">White</span>
+            <span id="whiteCap" class="p-cap"></span>
+          </div>
+          <div id="blackPill" class="p-chip black">
+            <span id="blackAv" class="p-av">B</span>
+            <span id="blackName">Black</span>
+            <span id="blackCap" class="p-cap"></span>
+          </div>
         </div>
 
         <div class="stage" id="boardStage">
           <div class="eval-bar hidden" id="evalBar" title="Stockfish Evaluation">
+            <div class="eval-mid"></div>
             <span class="eval-lbl top" id="evalTop"></span>
             <div class="eval-fill" id="evalFill"></div>
             <span class="eval-lbl bot" id="evalBot">0.0</span>
@@ -66,70 +74,155 @@
           </div>
         </div>
 
-        <div class="pstrip" id="botStrip">
-          <div class="pstrip-l"><span class="psq w" id="botSq"></span><span id="botName">White</span></div>
-          <div class="cap-row" id="botCap"></div>
+        <div id="moveStripBar" class="move-strip">
+          <button id="stripPrevBtn" class="strip-nav" title="Previous Move">&lsaquo;</button>
+          <div id="stripMoves" class="strip-track"></div>
+          <button id="stripNextBtn" class="strip-nav gold" title="Next Move">&rsaquo;</button>
         </div>
       </main>
 
+      <!-- Tabbed Right Studio Panel -->
       <aside class="side">
-        <div id="statusRow" class="status-row">
-          <span id="statusTxt">White to move</span>
-          <span id="plyTxt" class="ply-txt">0</span>
+        <div class="studio-tabs">
+          <button id="tabBtnReport" class="stab">Report</button>
+          <button id="tabBtnAnalysis" class="stab active">Analysis</button>
+          <button id="tabBtnInsights" class="stab">Insights</button>
+          <button id="openOptsBtn" class="stab" title="Options &amp; Themes">&#9881;</button>
         </div>
 
-        <!-- Engine & Review Section (Hidden While Playing Unless Toggled On) -->
-        <div id="engineWrap" class="engine-wrap hidden">
-          <div class="sec-box">
-            <div class="sec-head">
-              <span>Top 3 Lines</span>
-              <span id="engineDepth">Depth --</span>
-            </div>
-            <div id="pv0" class="pv-row l1"><span class="pv-idx">1</span><span class="pv-san">--</span><span class="pv-ev">--</span><span class="pv-gap"></span></div>
-            <div id="pv1" class="pv-row l2"><span class="pv-idx">2</span><span class="pv-san">--</span><span class="pv-ev">--</span><span class="pv-gap"></span></div>
-            <div id="pv2" class="pv-row l3"><span class="pv-idx">3</span><span class="pv-san">--</span><span class="pv-ev">--</span><span class="pv-gap"></span></div>
+        <!-- TAB 1: Game Review Report -->
+        <div id="paneReport" class="tab-pane">
+          <div class="rep-head">
+            <span>Game Review</span>
+            <span class="rep-pill">STOCKFISH</span>
           </div>
 
-          <div id="coachBox" class="coach" style="display:none;">
-            <div id="coachIc" class="coach-ic"></div>
-            <div>
-              <div id="coachT" class="coach-t"></div>
-              <div id="coachD" class="coach-d"></div>
+          <div class="coach-hero">
+            <div id="coachHeroAv" class="coach-av"></div>
+            <div class="coach-bubble">
+              <div id="coachBubbleText" class="coach-msg">Finish or import a game and run Stockfish Review to inspect your accuracy and turning points.</div>
+              <button id="coachActionBtn" class="gold-cta">Run Game Review</button>
             </div>
           </div>
 
-          <div class="sec-box">
-            <div class="sec-head">
-              <span>Timeline</span>
-              <span id="graphTip" class="graph-tip">0.00</span>
+          <div id="reviewProgress" class="progress-strip">Analyzing...</div>
+
+          <div class="graph-card">
+            <svg id="reportGraph" class="graph-svg" viewBox="0 0 360 82"></svg>
+            <div class="graph-caption">
+              <span>Advantage Timeline</span>
+              <span id="reportGraphTip">0.00</span>
             </div>
-            <svg id="evalGraph" class="graph-svg" viewBox="0 0 320 74"></svg>
+          </div>
+
+          <div class="h2h-players">
+            <div class="h2h-col">
+              <div id="repWName" class="h2h-name">White</div>
+              <div id="repWAv" class="h2h-av">W</div>
+            </div>
+            <div class="h2h-col">
+              <div id="repBName" class="h2h-name">Black</div>
+              <div id="repBAv" class="h2h-av gold-ring">B</div>
+            </div>
+          </div>
+
+          <div class="h2h-metric">
+            <div id="repWAcc" class="metric-box">--</div>
+            <div class="metric-lbl">Accuracy</div>
+            <div id="repBAcc" class="metric-box">--</div>
+          </div>
+
+          <div id="repStatsBody" class="stat-table"></div>
+
+          <div class="h2h-metric">
+            <div id="repWRating" class="metric-box">--</div>
+            <div class="metric-lbl">Game Rating</div>
+            <div id="repBRating" class="metric-box">--</div>
           </div>
         </div>
 
-        <div id="reviewBar" class="review-bar"></div>
-        <div id="movesBox" class="moves"></div>
-
-        <div class="foot">
-          <div class="nav">
-            <button id="firstBtn" class="btn" title="Start">|&lt;</button>
-            <button id="prevBtn" class="btn" title="Left">&lt;</button>
-            <button id="playBtn" class="btn" title="Space">Play</button>
-            <button id="nextBtn" class="btn" title="Right">&gt;</button>
-            <button id="lastBtn" class="btn" title="End">&gt;|</button>
+        <!-- TAB 2: Analysis & Live Play -->
+        <div id="paneAnalysis" class="tab-pane active">
+          <div id="statusRow" class="status-row">
+            <span id="statusTxt">White to move</span>
+            <span id="plyTxt" class="ply-txt">Ply 0</span>
           </div>
-          <button id="analyzeBtn" class="btn primary">Review Game (Stockfish)</button>
-          <div class="acts">
-            <button id="flipBtn" class="btn" title="F">Flip</button>
-            <button id="undoBtn" class="btn">Undo</button>
-            <button id="newBtn" class="btn">New</button>
+
+          <div id="engineWrap" class="engine-wrap hidden">
+            <div class="sec-box">
+              <div class="sec-head">
+                <span>Top 3 Engine Lines</span>
+                <span id="engineDepth">Depth --</span>
+              </div>
+              <div id="pv0" class="pv-row l1"><span class="pv-idx">1</span><span class="pv-san">--</span><span class="pv-ev">--</span><span class="pv-gap"></span></div>
+              <div id="pv1" class="pv-row l2"><span class="pv-idx">2</span><span class="pv-san">--</span><span class="pv-ev">--</span><span class="pv-gap"></span></div>
+              <div id="pv2" class="pv-row l3"><span class="pv-idx">3</span><span class="pv-san">--</span><span class="pv-ev">--</span><span class="pv-gap"></span></div>
+            </div>
+
+            <div id="coachBox" class="coach-mini" style="display:none;">
+              <div id="coachIc"></div>
+              <div>
+                <div id="coachT" class="coach-t"></div>
+                <div id="coachD" class="coach-d"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="movesBox" class="moves"></div>
+
+          <div class="foot">
+            <div class="nav">
+              <button id="firstBtn" class="btn" title="Start">|&lt;</button>
+              <button id="prevBtn" class="btn" title="Left">&lt;</button>
+              <button id="playBtn" class="btn" title="Space">Play</button>
+              <button id="nextBtn" class="btn" title="Right">&gt;</button>
+              <button id="lastBtn" class="btn" title="End">&gt;|</button>
+            </div>
+            <button id="analyzeBtn" class="gold-cta">Review Game (Stockfish)</button>
+            <div class="acts">
+              <button id="flipBtn" class="btn" title="Shortcut: F">Flip</button>
+              <button id="undoBtn" class="btn">Undo</button>
+              <button id="newBtn" class="btn">New</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Principles & Phase Insights -->
+        <div id="paneInsights" class="tab-pane">
+          <div id="insightsEmpty" class="sec-box" style="font-size:12.5px;color:var(--muted);line-height:1.5;">
+            Run a Stockfish Game Review to unlock Opening &amp; Middlegame principles and phase accuracy ratings.
+          </div>
+          <div id="insightsContent" style="display:none;flex-direction:column;gap:11px;">
+            <div class="sec-box">
+              <div class="sec-head">
+                <span>Position Balance</span>
+                <span id="insWinPct" style="color:#fff;">White 50%</span>
+              </div>
+              <div class="win-bar-track"><div id="insWinBar" class="win-bar-fill" style="width:50%;"></div></div>
+            </div>
+
+            <div class="prin-grid">
+              <div class="prin-col">
+                <div class="prin-head">Opening</div>
+                <div id="insOpeningList" style="display:flex;flex-direction:column;gap:7px;"></div>
+              </div>
+              <div class="prin-col">
+                <div class="prin-head">Middlegame</div>
+                <div id="insMiddleList" style="display:flex;flex-direction:column;gap:7px;"></div>
+              </div>
+            </div>
+
+            <div class="phase-card">
+              <div class="prin-head" style="text-align:center;">Phase Breakdown (White vs Black)</div>
+              <div id="insPhaseBody" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
           </div>
         </div>
       </aside>
     </div>
   </div>
 
-  <!-- Clean Slide-Out Drawer -->
+  <!-- Slide-Out Drawer -->
   <div id="drawerBg" class="drawer-bg">
     <div class="drawer">
       <div class="drawer-head">
@@ -137,7 +230,6 @@
         <button id="closeDrawerBtn" class="tbtn">Close</button>
       </div>
 
-      <!-- Tab: Play (Bot + Friend Room) -->
       <div id="tabPlay" class="drawer-tab" style="display:none;">
         <div class="d-sec">
           <div class="d-lbl">Play vs Engine</div>
@@ -148,7 +240,7 @@
             <option value="20">Enigma (Max)</option>
           </select>
           <div class="row2">
-            <button id="botWhiteBtn" class="btn primary">Play White</button>
+            <button id="botWhiteBtn" class="gold-cta">Play White</button>
             <button id="botBlackBtn" class="btn">Play Black</button>
           </div>
           <button id="stopBotBtn" class="btn subtle" style="display:none;">Exit Engine Match</button>
@@ -168,7 +260,6 @@
         </div>
       </div>
 
-      <!-- Tab: Import (Chess.com + PGN) -->
       <div id="tabImport" class="drawer-tab" style="display:none;">
         <div class="d-sec">
           <div class="d-lbl">Chess.com Recent Games</div>
@@ -182,7 +273,7 @@
         <div class="d-sec">
           <div class="d-lbl">Paste PGN</div>
           <textarea id="pgnText" class="pgn-box" placeholder="Paste PGN from Chess.com or Lichess..."></textarea>
-          <button id="loadPgnBtn" class="btn primary">Load &amp; Review PGN</button>
+          <button id="loadPgnBtn" class="gold-cta">Load &amp; Review PGN</button>
           <div class="row2">
             <button id="copyPgnBtn" class="btn subtle">Copy Current PGN</button>
             <button id="demoBtn" class="btn subtle">Load 79-Move Demo</button>
@@ -190,16 +281,14 @@
         </div>
       </div>
 
-      <!-- Tab: Saved Games Vault -->
       <div id="tabVault" class="drawer-tab" style="display:none;">
         <div class="d-sec">
           <div class="d-lbl">Saved Games</div>
-          <button id="saveVaultBtn" class="btn primary">Save Current Game</button>
+          <button id="saveVaultBtn" class="gold-cta">Save Current Game</button>
           <div id="vaultList" class="d-list"></div>
         </div>
       </div>
 
-      <!-- Tab: Options -->
       <div id="tabOpts" class="drawer-tab" style="display:none;">
         <div class="d-sec">
           <div class="d-lbl">Engine</div>
@@ -208,18 +297,18 @@
             <input type="checkbox" id="optLiveEngine" />
           </label>
           <div style="font-size:11.5px;color:var(--muted);line-height:1.4;">
-            By default, Stockfish stays hidden until a game ends or you run Review. Turn this on to see the eval bar and top 3 moves live.
+            Hidden by default while playing. Unlocks automatically when a game ends or when you open Review.
           </div>
         </div>
 
         <div class="d-sec">
-          <div class="d-lbl">Appearance &amp; Audio</div>
+          <div class="d-lbl">Board Theme &amp; Audio</div>
           <select id="themeSelect" class="field">
             <option value="walnut" selected>Classic Walnut (Default)</option>
+            <option value="nordic">Nordic Blue</option>
             <option value="tournament">Tournament Green</option>
             <option value="mahogany">Royal Mahogany</option>
             <option value="marble">Emerald Marble</option>
-            <option value="ocean">Midnight Ocean</option>
           </select>
           <label class="toggle-row">
             <span>Move &amp; Check Sounds</span>
@@ -231,7 +320,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="/public/app.js?v=6"></script>
+  <script type="module" src="/public/app.js?v=9"></script>
 </body>
 </html>
 
