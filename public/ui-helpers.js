@@ -1,21 +1,31 @@
 ﻿import { ChessBoard } from '/src/board.mjs';
 
 export const RATING_META = {
-  Brilliant:  { symbol: '!!', bg: '#14b8a6', ring: '#99f6e4', text: '#042f2e', dot: '#2dd4bf', title: 'Brilliant' },
-  Great:      { symbol: '!',  bg: '#3b82f6', ring: '#bfdbfe', text: '#ffffff', dot: '#60a5fa', title: 'Great' },
-  Best:       { symbol: '★',  bg: '#22c55e', ring: '#bbf7d0', text: '#052e16', dot: '#4ade80', title: 'Best' },
-  Excellent:  { symbol: '✓',  bg: '#65a30d', ring: '#d9f99d', text: '#f7fee7', dot: '#a3e635', title: 'Excellent' },
-  Good:       { symbol: '+',  bg: '#64748b', ring: '#cbd5e1', text: '#ffffff', dot: '#94a3b8', title: 'Good' },
-  Inaccuracy: { symbol: '?!', bg: '#eab308', ring: '#fef08a', text: '#1c1917', dot: '#facc15', title: 'Inaccuracy' },
-  Mistake:    { symbol: '?',  bg: '#f97316', ring: '#fed7aa', text: '#ffffff', dot: '#fb923c', title: 'Mistake' },
-  Blunder:    { symbol: '??', bg: '#dc2626', ring: '#fecaca', text: '#ffffff', dot: '#ef4444', title: 'Blunder' },
+  Brilliant:  { bg: '#26c2a3', shade: '#199980', dot: '#26c2a3', title: 'Brilliant' },
+  Great:      { bg: '#5c8bb0', shade: '#436e91', dot: '#60a5fa', title: 'Great' },
+  Best:       { bg: '#81b64c', shade: '#649237', dot: '#81b64c', title: 'Best' },
+  Excellent:  { bg: '#96bc4b', shade: '#769835', dot: '#96bc4b', title: 'Excellent' },
+  Good:       { bg: '#8ca87d', shade: '#6e8860', dot: '#8ca87d', title: 'Good' },
+  Inaccuracy: { bg: '#f0c15c', shade: '#c79836', dot: '#f0c15c', title: 'Inaccuracy' },
+  Mistake:    { bg: '#e6912c', shade: '#bd7118', dot: '#e6912c', title: 'Mistake' },
+  Blunder:    { bg: '#ca3431', shade: '#9e221f', dot: '#e03c31', title: 'Blunder' },
 };
 
-// Clean matte diamond-shield vector badge (crisp at every resolution)
+const RATING_GLYPHS = {
+  Brilliant:  '<rect x="10.4" y="7.6" width="3.6" height="10.6" rx="1.8" fill="#fff"/><circle cx="12.2" cy="21.9" r="2.1" fill="#fff"/><rect x="18.0" y="7.6" width="3.6" height="10.6" rx="1.8" fill="#fff"/><circle cx="19.8" cy="21.9" r="2.1" fill="#fff"/>',
+  Great:      '<rect x="14.1" y="7.6" width="3.8" height="10.6" rx="1.9" fill="#fff"/><circle cx="16" cy="21.9" r="2.2" fill="#fff"/>',
+  Best:       '<path d="M16 7.0 L18.3 12.6 L24.4 13.1 L19.7 17.0 L21.2 22.9 L16 19.7 L10.8 22.9 L12.3 17.0 L7.6 13.1 L13.7 12.6 Z" fill="#fff"/>',
+  Excellent:  '<rect x="8.5" y="14.3" width="3.6" height="8.0" rx="1.2" fill="#fff"/><path d="M13.5 14.3 L16.2 9.2 C16.7 8.3 18.0 8.5 18.2 9.5 L17.9 13.2 H21.6 C22.8 13.2 23.6 14.2 23.4 15.4 L22.3 20.6 C22.1 21.6 21.2 22.3 20.2 22.3 H13.5 Z" fill="#fff"/>',
+  Good:       '<path d="M9.6 16.0 L14.0 20.4 L22.6 11.2" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  Inaccuracy: '<path d="M8.4 12.0 C8.4 9.9 9.8 8.6 11.8 8.6 C13.8 8.6 15.1 9.8 15.1 11.6 C15.1 13.1 14.1 14.0 12.9 14.7 C12.1 15.2 11.7 15.7 11.7 16.7 V17.3" fill="none" stroke="#fff" stroke-width="2.9" stroke-linecap="round"/><circle cx="11.7" cy="21.7" r="1.85" fill="#fff"/><rect x="19.0" y="8.2" width="3.2" height="10.0" rx="1.6" fill="#fff"/><circle cx="20.6" cy="21.7" r="1.85" fill="#fff"/>',
+  Mistake:    '<path d="M12.2 11.9 C12.2 9.5 13.9 8.0 16.2 8.0 C18.6 8.0 20.1 9.4 20.1 11.5 C20.1 13.2 19.0 14.2 17.5 15.0 C16.5 15.5 16.0 16.1 16.0 17.2 V17.9" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><circle cx="16.0" cy="22.1" r="2.0" fill="#fff"/>',
+  Blunder:    '<path d="M8.1 12.0 C8.1 9.9 9.5 8.6 11.5 8.6 C13.5 8.6 14.8 9.8 14.8 11.6 C14.8 13.1 13.8 14.0 12.6 14.7 C11.8 15.2 11.4 15.7 11.4 16.7 V17.3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/><circle cx="11.4" cy="21.7" r="1.8" fill="#fff"/><path d="M17.5 12.0 C17.5 9.9 18.9 8.6 20.9 8.6 C22.9 8.6 24.2 9.8 24.2 11.6 C24.2 13.1 23.2 14.0 22.0 14.7 C21.2 15.2 20.8 15.7 20.8 16.7 V17.3" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/><circle cx="20.8" cy="21.7" r="1.8" fill="#fff"/>',
+};
+
 export function getRatingBadgeSvg(label, size = 28) {
   const m = RATING_META[label] || RATING_META.Good;
-  const fs = m.symbol.length > 1 ? 14.5 : 16.5;
-  return `<svg viewBox="0 0 36 36" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"><path d="M18 2 L32 9 L32 23 L18 34 L4 23 L4 9 Z" fill="${m.bg}" stroke="${m.ring}" stroke-width="1.8" stroke-linejoin="round"/><text x="18" y="22.8" text-anchor="middle" fill="${m.text}" font-family="Inter,Segoe UI,sans-serif" font-weight="800" font-size="${fs}" letter-spacing="-0.6">${m.symbol}</text></svg>`;
+  const g = RATING_GLYPHS[label] || RATING_GLYPHS.Good;
+  return `<svg viewBox="0 0 32 32" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"><circle cx="16" cy="16.8" r="14.5" fill="${m.shade}"/><circle cx="16" cy="15.4" r="14.5" fill="${m.bg}"/>${g}</svg>`;
 }
 
 export function getPieceSvg(color, type) {
@@ -146,3 +156,4 @@ export const DEMO_GAME_UCI = [
   'f6a6','e3e8','b7b8','g8g7','b8e8','a5a6','b5a6','g7f6','a7a8q','g5g4',
   'a8e4','g4g3','e8e6','f6g7','e4g6','g7h8','e6e8'
 ];
+

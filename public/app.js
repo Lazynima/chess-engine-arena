@@ -2,7 +2,7 @@
 import {
   RATING_META, getRatingBadgeSvg, getPieceSvg, moveToUci,
   moveToSan, uciToSanOnBoard, sanToLegalMove, playSfx, DEMO_GAME_UCI,
-} from '/public/ui-helpers.js?v=4';
+} from '/public/ui-helpers.js?v=5';
 
 const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const MINI = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛' };
@@ -274,7 +274,7 @@ function renderMoves() {
       if (!history[ply]) { row.appendChild(cell); continue; }
       cell.className = `mcell${viewPly === ply + 1 ? ' cur' : ''}`;
       const r = moveRatings[ply];
-      cell.innerHTML = `<span>${sanHistory[ply]}</span>${r ? getRatingBadgeSvg(r.label, 18) : ''}`;
+      cell.innerHTML = `<span>${sanHistory[ply]}</span>${r ? getRatingBadgeSvg(r.label, 20) : ''}`;
       cell.onclick = () => jumpTo(ply + 1);
       row.appendChild(cell);
     }
@@ -646,7 +646,7 @@ async function runReview() {
       const acc = Math.min(100, Math.max(0, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
       if (isW) { wS += acc; wN++; } else { bS += acc; bN++; }
     }
-    const chips = Object.entries(cnt).filter(([, v]) => v > 0).map(([k, v]) => `<span class="tchip">${getRatingBadgeSvg(k, 15)}${v}</span>`).join('');
+    const chips = Object.entries(cnt).filter(([, v]) => v > 0).map(([k, v]) => `<span class="tchip">${getRatingBadgeSvg(k, 17)}${v}</span>`).join('');
     reviewBar.innerHTML = `<div class="acc-row"><span>White <b>${wN ? (wS / wN).toFixed(1) : 100}%</b></span><span>Black <b>${bN ? (bS / bN).toFixed(1) : 100}%</b></span></div><div class="tally">${chips}</div>`;
     render();
     toast('Game review complete');
@@ -869,3 +869,4 @@ if (params.get('room')) {
     if (d) enterRoom(d.code, d.hostColor === 'w' ? 'b' : 'w');
   });
 }
+
