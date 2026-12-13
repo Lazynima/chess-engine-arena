@@ -1,27 +1,4 @@
-﻿export type Color = 'w' | 'b';
-export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
-
-export interface Piece {
-  color: Color;
-  type: PieceType;
-}
-
-export interface CastlingRights {
-  wK: boolean;
-  wQ: boolean;
-  bK: boolean;
-  bQ: boolean;
-}
-
-export interface Move {
-  from: number;
-  to: number;
-  promotion?: PieceType;
-  isCastle?: 'K' | 'Q' | 'k' | 'q';
-  isEnPassant?: boolean;
-}
-
-const PIECE_FROM_CHAR: Record<string, Piece> = {
+﻿const PIECE_FROM_CHAR = {
   P: { color: 'w', type: 'p' },
   N: { color: 'w', type: 'n' },
   B: { color: 'w', type: 'b' },
@@ -39,15 +16,8 @@ const PIECE_FROM_CHAR: Record<string, Piece> = {
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export class ChessBoard {
-  squares: (Piece | null)[];
-  turn: Color;
-  castling: CastlingRights;
-  enPassant: number | null;
-  halfmoveClock: number;
-  fullmoveNumber: number;
-
-  constructor(fen: string = START_FEN) {
-    this.squares = Array<Piece | null>(64).fill(null);
+  constructor(fen = START_FEN) {
+    this.squares = Array(64).fill(null);
     this.turn = 'w';
     this.castling = { wK: false, wQ: false, bK: false, bQ: false };
     this.enPassant = null;
@@ -56,18 +26,14 @@ export class ChessBoard {
     this.loadFEN(fen);
   }
 
-  loadFEN(fen: string): void {
+  loadFEN(fen) {
     const parts = fen.trim().split(/\s+/);
-    if (parts.length < 4) {
-      throw new Error(`Invalid FEN: "${fen}"`);
-    }
+    if (parts.length < 4) throw new Error(`Invalid FEN: "${fen}"`);
     const [placement, activeColor, castlingStr, epStr, halfStr, fullStr] = parts;
     const ranks = placement.split('/');
-    if (ranks.length !== 8) {
-      throw new Error(`Invalid FEN rank count: "${placement}"`);
-    }
+    if (ranks.length !== 8) throw new Error(`Invalid FEN rank count: "${placement}"`);
 
-    const nextSquares = Array<Piece | null>(64).fill(null);
+    const nextSquares = Array(64).fill(null);
     for (let r = 0; r < 8; r++) {
       let file = 0;
       for (const ch of ranks[r]) {
@@ -81,9 +47,7 @@ export class ChessBoard {
           throw new Error(`Invalid FEN character "${ch}"`);
         }
       }
-      if (file !== 8) {
-        throw new Error(`Invalid FEN file sum on rank ${8 - r}`);
-      }
+      if (file !== 8) throw new Error(`Invalid FEN file sum on rank ${8 - r}`);
     }
 
     this.squares = nextSquares;
@@ -99,25 +63,20 @@ export class ChessBoard {
     this.fullmoveNumber = fullStr ? Number(fullStr) : 1;
   }
 
-  static algebraicToIndex(sq: string): number {
-    if (!/^[a-h][1-8]$/.test(sq)) {
-      throw new Error(`Invalid square: "${sq}"`);
-    }
+  static algebraicToIndex(sq) {
+    if (!/^[a-h][1-8]$/.test(sq)) throw new Error(`Invalid square: "${sq}"`);
     const file = sq.charCodeAt(0) - 'a'.charCodeAt(0);
     const rank = Number(sq[1]);
-    const row = 8 - rank;
-    return row * 8 + file;
+    return (8 - rank) * 8 + file;
   }
 
-  static indexToAlgebraic(idx: number): string {
+  static indexToAlgebraic(idx) {
     const row = Math.floor(idx / 8);
     const col = idx % 8;
-    const fileChar = String.fromCharCode('a'.charCodeAt(0) + col);
-    const rankNum = 8 - row;
-    return `${fileChar}${rankNum}`;
+    return `${String.fromCharCode('a'.charCodeAt(0) + col)}${8 - row}`;
   }
 
-  clone(): ChessBoard {
+  clone() {
     const copy = new ChessBoard();
     copy.squares = this.squares.map((p) => (p ? { ...p } : null));
     copy.turn = this.turn;
@@ -128,7 +87,7 @@ export class ChessBoard {
     return copy;
   }
 
-  findKing(color: Color): number {
+  findKing(color) {
     for (let i = 0; i < 64; i++) {
       const p = this.squares[i];
       if (p && p.color === color && p.type === 'k') return i;
@@ -136,7 +95,7 @@ export class ChessBoard {
     return -1;
   }
 
-  isSquareAttacked(targetIdx: number, byColor: Color): boolean {
+  isSquareAttacked(targetIdx, byColor) {
     const targetRow = Math.floor(targetIdx / 8);
     const targetCol = targetIdx % 8;
 
@@ -177,8 +136,7 @@ export class ChessBoard {
       }
     }
 
-    const orthoDirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    for (const [dr, dc] of orthoDirs) {
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       let r = targetRow + dr;
       let c = targetCol + dc;
       while (r >= 0 && r < 8 && c >= 0 && c < 8) {
@@ -192,8 +150,7 @@ export class ChessBoard {
       }
     }
 
-    const diagDirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
-    for (const [dr, dc] of diagDirs) {
+    for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
       let r = targetRow + dr;
       let c = targetCol + dc;
       while (r >= 0 && r < 8 && c >= 0 && c < 8) {
@@ -210,17 +167,16 @@ export class ChessBoard {
     return false;
   }
 
-  isInCheck(color: Color): boolean {
+  isInCheck(color) {
     const kingIdx = this.findKing(color);
     if (kingIdx === -1) return false;
-    const enemy: Color = color === 'w' ? 'b' : 'w';
-    return this.isSquareAttacked(kingIdx, enemy);
+    return this.isSquareAttacked(kingIdx, color === 'w' ? 'b' : 'w');
   }
 
-  generatePseudoLegalMoves(): Move[] {
-    const moves: Move[] = [];
+  generatePseudoLegalMoves() {
+    const moves = [];
     const us = this.turn;
-    const enemy: Color = us === 'w' ? 'b' : 'w';
+    const enemy = us === 'w' ? 'b' : 'w';
 
     for (let idx = 0; idx < 64; idx++) {
       const piece = this.squares[idx];
@@ -237,7 +193,7 @@ export class ChessBoard {
         const oneStep = (row + dir) * 8 + col;
         if (row + dir >= 0 && row + dir < 8 && !this.squares[oneStep]) {
           if (row + dir === promoRow) {
-            for (const promo of ['q', 'r', 'b', 'n'] as PieceType[]) {
+            for (const promo of ['q', 'r', 'b', 'n']) {
               moves.push({ from: idx, to: oneStep, promotion: promo });
             }
           } else {
@@ -258,7 +214,7 @@ export class ChessBoard {
 
           if (targetPiece && targetPiece.color === enemy) {
             if (nr === promoRow) {
-              for (const promo of ['q', 'r', 'b', 'n'] as PieceType[]) {
+              for (const promo of ['q', 'r', 'b', 'n']) {
                 moves.push({ from: idx, to: targetIdx, promotion: promo });
               }
             } else {
@@ -283,13 +239,9 @@ export class ChessBoard {
           }
         }
       } else if (piece.type === 'b' || piece.type === 'r' || piece.type === 'q') {
-        const dirs: number[][] = [];
-        if (piece.type === 'b' || piece.type === 'q') {
-          dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
-        }
-        if (piece.type === 'r' || piece.type === 'q') {
-          dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
-        }
+        const dirs = [];
+        if (piece.type === 'b' || piece.type === 'q') dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+        if (piece.type === 'r' || piece.type === 'q') dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
         for (const [dr, dc] of dirs) {
           let nr = row + dr;
           let nc = col + dc;
@@ -367,11 +319,9 @@ export class ChessBoard {
     return moves;
   }
 
-  applyMove(move: Move): void {
+  applyMove(move) {
     const mover = this.squares[move.from];
-    if (!mover) {
-      throw new Error(`No piece at square ${ChessBoard.indexToAlgebraic(move.from)}`);
-    }
+    if (!mover) throw new Error(`No piece at square ${ChessBoard.indexToAlgebraic(move.from)}`);
 
     const captured = this.squares[move.to];
     this.squares[move.to] = move.promotion ? { color: mover.color, type: move.promotion } : mover;
@@ -406,56 +356,36 @@ export class ChessBoard {
         this.castling.bQ = false;
       }
     }
-    if (move.from === ChessBoard.algebraicToIndex('h1') || move.to === ChessBoard.algebraicToIndex('h1')) {
-      this.castling.wK = false;
-    }
-    if (move.from === ChessBoard.algebraicToIndex('a1') || move.to === ChessBoard.algebraicToIndex('a1')) {
-      this.castling.wQ = false;
-    }
-    if (move.from === ChessBoard.algebraicToIndex('h8') || move.to === ChessBoard.algebraicToIndex('h8')) {
-      this.castling.bK = false;
-    }
-    if (move.from === ChessBoard.algebraicToIndex('a8') || move.to === ChessBoard.algebraicToIndex('a8')) {
-      this.castling.bQ = false;
-    }
+    if (move.from === ChessBoard.algebraicToIndex('h1') || move.to === ChessBoard.algebraicToIndex('h1')) this.castling.wK = false;
+    if (move.from === ChessBoard.algebraicToIndex('a1') || move.to === ChessBoard.algebraicToIndex('a1')) this.castling.wQ = false;
+    if (move.from === ChessBoard.algebraicToIndex('h8') || move.to === ChessBoard.algebraicToIndex('h8')) this.castling.bK = false;
+    if (move.from === ChessBoard.algebraicToIndex('a8') || move.to === ChessBoard.algebraicToIndex('a8')) this.castling.bQ = false;
 
-    if (mover.type === 'p' && Math.abs(move.to - move.from) === 16) {
-      this.enPassant = (move.from + move.to) / 2;
-    } else {
-      this.enPassant = null;
-    }
+    this.enPassant = mover.type === 'p' && Math.abs(move.to - move.from) === 16
+      ? (move.from + move.to) / 2
+      : null;
 
-    if (mover.type === 'p' || captured || move.isEnPassant) {
-      this.halfmoveClock = 0;
-    } else {
-      this.halfmoveClock += 1;
-    }
-
-    if (this.turn === 'b') {
-      this.fullmoveNumber += 1;
-    }
+    this.halfmoveClock = (mover.type === 'p' || captured || move.isEnPassant) ? 0 : this.halfmoveClock + 1;
+    if (this.turn === 'b') this.fullmoveNumber += 1;
     this.turn = this.turn === 'w' ? 'b' : 'w';
   }
 
-  getLegalMoves(): Move[] {
+  getLegalMoves() {
     const moverColor = this.turn;
-    const legal: Move[] = [];
+    const legal = [];
     for (const candidate of this.generatePseudoLegalMoves()) {
       const next = this.clone();
       next.applyMove(candidate);
-      if (!next.isInCheck(moverColor)) {
-        legal.push(candidate);
-      }
+      if (!next.isInCheck(moverColor)) legal.push(candidate);
     }
     return legal;
   }
 }
 
-export function perft(board: ChessBoard, depth: number): number {
+export function perft(board, depth) {
   if (depth === 0) return 1;
   const moves = board.getLegalMoves();
   if (depth === 1) return moves.length;
-
   let nodes = 0;
   for (const move of moves) {
     const next = board.clone();

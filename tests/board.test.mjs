@@ -1,6 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChessBoard, START_FEN, perft } from '../src/board.ts';
+import { ChessBoard, START_FEN, perft } from '../src/board.mjs';
 
 test('starting position has 20 legal moves', () => {
   const board = new ChessBoard(START_FEN);
