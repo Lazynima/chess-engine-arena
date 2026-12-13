@@ -3,7 +3,7 @@ import {
   RATING_META, getRatingBadgeSvg, getRatingBadgeInnerSvg, OPENING_BOOK,
   getCoachAvatarSvg, getPieceSvg, moveToUci, moveToSan, uciToSanOnBoard,
   sanToLegalMove, computeGameInsights, playSfx, DEMO_GAME_UCI,
-} from '/public/ui-helpers.js?v=11';
+} from '/public/ui-helpers.js?v=12';
 const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const BOT_NAMES = { 0: 'Casual', 5: 'Club', 12: 'Master', 20: 'Enigma' };
 const STAT_ORDER = ['Brilliant', 'Great', 'Best', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'];
@@ -398,7 +398,79 @@ function openPromo(moves) {
   $('promoBg').classList.add('open');
 }
 
-function commitMove(move, external = false) {
+function getMoveSound(bBefore, move, bAfter) {
+  if (!bAfter.getLegalMoves().length) {
+    return bAfter.isInCheck(bAfter.turn) ? 'checkmate' : 'draw';
+  }
+  if (bAfter.isInCheck(bAfter.turn)) return 'check';
+  if (move.promotion) return 'promote';
+  if (move.isCastle) return 'castle';
+  if (Boolean(bBefore.squares[move.to]) || Boolean(move.isEnPassant)) return 'capture';
+  return 'move';
+}
+
+function getCastleRookSquares(castleCode) {
+  if (castleCode === 'K') return [ChessBoard.algebraicToIndex('h1'), ChessBoard.algebraicToIndex('f1')];
+  if (castleCode === 'Q') return [ChessBoard.algebraicToIndex('a1'), ChessBoard.algebraicToIndex('d1')];
+  if (castleCode === 'k') return [ChessBoard.algebraicToIndex('h8'), ChessBoard.algebraicToIndex('f8')];
+  if (castleCode === 'q') return [ChessBoard.algebraicToIndex('a8'), ChessBoard.algebraicToIndex('d8')];
+  return null;
+}
+
+function slidePieceBetween(srcIdx, destIdx, duration = 165) {
+  const destSq = boardEl.querySelector(`.sq[data-idx="${destIdx}"]`);
+  const pieceEl = destSq?.querySelector('.piece-svg');
+  if (!destSq || !pieceEl) return;
+
+  const sqSize = boardWrap.clientWidth / 8;
+  const visRow = (idx) => flipped ? 7 - Math.floor(idx / 8) : Math.floor(idx / 8);
+  const visCol = (idx) => flipped ? 7 - (idx % 8) : (idx % 8);
+  const dx = (visCol(srcIdx) - visCol(destIdx)) * sqSize;
+  const dy = (visRow(srcIdx) - visRow(destIdx)) * sqSize;
+
+  destSq.classList.add('anim-top');
+  pieceEl.classList.add('gliding');
+  pieceEl.style.transition = 'none';
+  pieceEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+  void pieceEl.offsetWidth;
+
+  pieceEl.style.transition = `transform ${duration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+  pieceEl.style.transform = 'translate3d(0, 0, 0)';
+  setTimeout(() => {
+    destSq.classList.remove('anim-top');
+    pieceEl.classList.remove('gliding');
+    pieceEl.style.transition = '';
+    pieceEl.style.transform = '';
+  }, duration + 30);
+}
+
+function animateMoveTransition(move, { reverse = false, capturedPiece = null, capturedSqIdx = null } = {}) {
+  const src = reverse ? move.to : move.from;
+  const dest = reverse ? move.from : move.to;
+  slidePieceBetween(src, dest, reverse ? 145 : 165);
+
+  if (move.isCastle) {
+    const rk = getCastleRookSquares(move.isCastle);
+    if (rk) slidePieceBetween(reverse ? rk[1] : rk[0], reverse ? rk[0] : rk[1], 175);
+  }
+
+  // Briefly fade out captured piece underneath the incoming attacker
+  if (!reverse && capturedPiece && capturedSqIdx !== null) {
+    const capSq = boardEl.querySelector(`.sq[data-idx="${capturedSqIdx}"]`);
+    if (capSq) {
+      const ghost = document.createElement('div');
+      ghost.className = 'captured-ghost';
+      ghost.innerHTML = getPieceSvg(capturedPiece.color, capturedPiece.type);
+      capSq.appendChild(ghost);
+      void ghost.offsetWidth;
+      ghost.style.opacity = '0';
+      ghost.style.transform = 'scale(0.84)';
+      setTimeout(() => ghost.remove(), 170);
+    }
+  }
+}
+
+function commitMove(move, external = false, viaDrag = false) {
   if (!external && activeRoom && board.turn !== myRoomColor) return;
   if (!external && botOn && board.turn === botColor) return;
   if (viewPly < history.length) {
@@ -406,15 +478,18 @@ function commitMove(move, external = false) {
     moveRatings = moveRatings.slice(0, viewPly); evalTimeline = evalTimeline.slice(0, viewPly + 1);
   }
   const plyBefore = history.length;
-  const isCap = Boolean(board.squares[move.to]) || Boolean(move.isEnPassant);
+  const bBefore = board.clone();
+  const capSqIdx = move.isEnPassant ? (Math.floor(move.from / 8) * 8 + (move.to % 8)) : move.to;
+  const capPiece = bBefore.squares[capSqIdx];
   const san = moveToSan(board, move);
+
   board.applyMove(move);
   history.push(move); sanHistory.push(san); viewPly = history.length;
   moveRatings = []; lastReviewSummary = null; selectedIdx = null; userMarks.clear(); userArrows = [];
 
-  if (board.isInCheck(board.turn)) { playSfx('check', soundOn); checkShake(); }
-  else if (isCap) playSfx('capture', soundOn);
-  else playSfx('move', soundOn);
+  const sfx = getMoveSound(bBefore, move, board);
+  playSfx(sfx, soundOn);
+  if (sfx === 'check' || sfx === 'checkmate') checkShake();
 
   if (!external && activeRoom) {
     fetch(`/api/rooms/${activeRoom}/move`, {
@@ -424,6 +499,9 @@ function commitMove(move, external = false) {
   }
 
   render();
+  if (!viaDrag) {
+    animateMoveTransition(move, { reverse: false, capturedPiece: capPiece, capturedSqIdx: capPiece ? capSqIdx : null });
+  }
   if (isEngineVisible()) triggerLive();
 
   if (!board.getLegalMoves().length) {
@@ -435,9 +513,9 @@ function commitMove(move, external = false) {
   }
 }
 
-function tryMove(from, to) {
+function tryMove(from, to, viaDrag = false) {
   const m = board.getLegalMoves().filter((x) => x.from === from && x.to === to);
-  if (m.length === 1) { commitMove(m[0]); return true; }
+  if (m.length === 1) { commitMove(m[0], false, viaDrag); return true; }
   if (m.length > 1) { openPromo(m); return true; }
   return false;
 }
@@ -451,7 +529,7 @@ function onSqDown(e, idx) {
   if (botOn && board.turn === botColor) return;
 
   const p = board.squares[idx];
-  if (selectedIdx !== null && selectedIdx !== idx && tryMove(selectedIdx, idx)) return;
+  if (selectedIdx !== null && selectedIdx !== idx && tryMove(selectedIdx, idx, false)) return;
   if (!p || p.color !== board.turn) { selectedIdx = null; render(); return; }
 
   e.preventDefault();
@@ -499,18 +577,42 @@ window.addEventListener('pointerup', (e) => {
   const t = sq ? Number(sq.dataset.idx) : null;
   if (dragGhost) { dragGhost.remove(); dragGhost = null; }
   dragFrom = null; dragHover = null;
-  if (t !== null && t !== o) { if (!tryMove(o, t)) { selectedIdx = null; render(); } }
+  if (t !== null && t !== o) { if (!tryMove(o, t, true)) { selectedIdx = null; render(); } }
   else { if (didDrag) selectedIdx = null; render(); }
 });
 
 function jumpTo(ply) {
-  viewPly = Math.max(0, Math.min(history.length, ply));
+  const prevPly = viewPly;
+  const nextPly = Math.max(0, Math.min(history.length, ply));
+  if (nextPly === prevPly) return;
+
+  const bBefore = board.clone();
+  viewPly = nextPly;
   board = boardAt(viewPly);
   selectedIdx = null;
   render();
+
+  if (nextPly === prevPly + 1) {
+    const move = history[prevPly];
+    const capSqIdx = move.isEnPassant ? (Math.floor(move.from / 8) * 8 + (move.to % 8)) : move.to;
+    const capPiece = bBefore.squares[capSqIdx];
+    animateMoveTransition(move, { reverse: false, capturedPiece: capPiece, capturedSqIdx: capPiece ? capSqIdx : null });
+    const sfx = getMoveSound(bBefore, move, board);
+    playSfx(sfx, soundOn);
+    if (sfx === 'check' || sfx === 'checkmate') checkShake();
+  } else if (nextPly === prevPly - 1) {
+    const move = history[nextPly];
+    animateMoveTransition(move, { reverse: true });
+    playSfx('move', soundOn);
+  } else if (nextPly > 0) {
+    const prevBoard = boardAt(nextPly - 1);
+    const move = history[nextPly - 1];
+    const sfx = getMoveSound(prevBoard, move, board);
+    playSfx(sfx === 'checkmate' ? 'checkmate' : 'move', soundOn);
+  }
+
   if (isEngineVisible()) triggerLive();
 }
-
 // --- Multi-Engine Factory with Automatic Fallback ---
 function waitReady(w) {
   return new Promise((res) => {
@@ -1191,4 +1293,5 @@ if (params.get('room')) {
     if (d) enterRoom(d.code, d.hostColor === 'w' ? 'b' : 'w');
   });
 }
+
 

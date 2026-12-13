@@ -485,3 +485,10 @@ body.theater .theater-hud { display: flex; }
   line-height: 1.55; resize: none; outline: none;
 }
 .pgn-share-out:focus { border-color: var(--gold); }
+
+.sq.anim-top { z-index: 25; }
+.piece-svg.gliding { will-change: transform; }
+.captured-ghost {
+  position: absolute; inset: 8%; z-index: 3; pointer-events: none;
+  transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+}

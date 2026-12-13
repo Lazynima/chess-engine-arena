@@ -221,29 +221,106 @@ export function computeGameInsights(history, sanHistory, moveRatings, evalTimeli
 }
 
 let audioCtx = null;
-export function playSfx(type, enabled) {
-  if (!enabled) return;
+let noiseBuf = null;
+
+function getAudioCtx() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return;
+  if (!Ctx) return null;
   if (!audioCtx) audioCtx = new Ctx();
-  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-  osc.connect(gain); gain.connect(audioCtx.destination);
-  const now = audioCtx.currentTime;
-  if (type === 'capture') {
-    osc.type = 'triangle'; osc.frequency.setValueAtTime(195, now); osc.frequency.exponentialRampToValueAtTime(78, now + 0.08);
-    gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.start(now); osc.stop(now + 0.08);
-  } else if (type === 'check') {
-    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(420, now); osc.frequency.exponentialRampToValueAtTime(240, now + 0.14);
-    gain.gain.setValueAtTime(0.13, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.start(now); osc.stop(now + 0.14);
-  } else {
-    osc.type = 'sine'; osc.frequency.setValueAtTime(155, now); osc.frequency.exponentialRampToValueAtTime(98, now + 0.055);
-    gain.gain.setValueAtTime(0.13, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-    osc.start(now); osc.stop(now + 0.055);
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  if (!noiseBuf) {
+    const len = Math.floor(audioCtx.sampleRate * 0.25);
+    noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
   }
+  return audioCtx;
 }
 
+function woodThock(ctx, time, { pitch = 165, endPitch = 78, vol = 0.26, crackFreq = 950, crackVol = 0.16, dur = 0.068 } = {}) {
+  // Woody body resonance
+  const osc = ctx.createOscillator();
+  const oGain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(pitch, time);
+  osc.frequency.exponentialRampToValueAtTime(endPitch, time + dur);
+  oGain.gain.setValueAtTime(0.001, time);
+  oGain.gain.linearRampToValueAtTime(vol, time + 0.004);
+  oGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+  osc.connect(oGain);
+  oGain.connect(ctx.destination);
+  osc.start(time);
+  osc.stop(time + dur + 0.01);
+
+  // Crisp surface tap transient
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const filt = ctx.createBiquadFilter();
+  filt.type = 'bandpass';
+  filt.frequency.setValueAtTime(crackFreq, time);
+  filt.Q.setValueAtTime(1.6, time);
+  const nGain = ctx.createGain();
+  nGain.gain.setValueAtTime(crackVol, time);
+  nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.032);
+  src.connect(filt);
+  filt.connect(nGain);
+  nGain.connect(ctx.destination);
+  src.start(time);
+  src.stop(time + 0.04);
+}
+
+function chimeTone(ctx, freq, start, dur, vol = 0.14, type = 'triangle') {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+  gain.gain.setValueAtTime(0.001, start);
+  gain.gain.linearRampToValueAtTime(vol, start + 0.014);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + dur + 0.02);
+}
+
+export function playSfx(type, enabled) {
+  if (!enabled) return;
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+
+  if (type === 'capture') {
+    woodThock(ctx, t, { pitch: 215, endPitch: 64, vol: 0.34, crackFreq: 1650, crackVol: 0.28, dur: 0.085 });
+    woodThock(ctx, t + 0.022, { pitch: 135, endPitch: 55, vol: 0.18, crackFreq: 750, crackVol: 0.12, dur: 0.065 });
+  } else if (type === 'castle') {
+    woodThock(ctx, t, { pitch: 170, endPitch: 84, vol: 0.25, crackFreq: 980, crackVol: 0.16 });
+    woodThock(ctx, t + 0.095, { pitch: 150, endPitch: 74, vol: 0.28, crackFreq: 860, crackVol: 0.18 });
+  } else if (type === 'promote') {
+    woodThock(ctx, t, { pitch: 185, endPitch: 90, vol: 0.24, crackFreq: 1200, crackVol: 0.18 });
+    chimeTone(ctx, 523.25, t + 0.03, 0.22, 0.13, 'triangle');
+    chimeTone(ctx, 659.25, t + 0.10, 0.26, 0.13, 'triangle');
+    chimeTone(ctx, 783.99, t + 0.17, 0.34, 0.15, 'sine');
+  } else if (type === 'check') {
+    woodThock(ctx, t, { pitch: 190, endPitch: 75, vol: 0.28, crackFreq: 1400, crackVol: 0.22 });
+    chimeTone(ctx, 740, t + 0.015, 0.14, 0.14, 'triangle');
+    chimeTone(ctx, 880, t + 0.065, 0.19, 0.15, 'sine');
+  } else if (type === 'checkmate' || type === 'win') {
+    woodThock(ctx, t, { pitch: 200, endPitch: 58, vol: 0.36, crackFreq: 1500, crackVol: 0.26, dur: 0.095 });
+    // Triumphant victory arpeggio + warm chord shimmer
+    chimeTone(ctx, 523.25, t + 0.06, 0.42, 0.15, 'triangle'); // C5
+    chimeTone(ctx, 659.25, t + 0.15, 0.45, 0.15, 'triangle'); // E5
+    chimeTone(ctx, 783.99, t + 0.24, 0.50, 0.16, 'triangle'); // G5
+    chimeTone(ctx, 1046.50, t + 0.34, 0.72, 0.18, 'sine');    // C6
+    chimeTone(ctx, 261.63, t + 0.34, 0.72, 0.11, 'sine');     // C4 warmth
+    chimeTone(ctx, 659.25, t + 0.34, 0.65, 0.09, 'sine');     // E5 sustain
+  } else if (type === 'draw') {
+    woodThock(ctx, t, { pitch: 155, endPitch: 78, vol: 0.24 });
+    chimeTone(ctx, 392.0, t + 0.06, 0.24, 0.12, 'sine');
+    chimeTone(ctx, 329.63, t + 0.18, 0.36, 0.12, 'sine');
+  } else {
+    woodThock(ctx, t);
+  }
+}
 export const DEMO_GAME_UCI = [
   'e2e4','e7e5','d2d4','d8e7','d4e5','d7d6','e5d6','e7e4','d1e2','e4e2',
   'g1e2','f8d6','b1c3','b8c6','c3b5','c8e6','b5d6','c7d6','c1f4','d6d5',
@@ -262,4 +339,5 @@ export const DEMO_GAME_UCI = [
   'f6a6','e3e8','b7b8','g8g7','b8e8','a5a6','b5a6','g7f6','a7a8q','g5g4',
   'a8e4','g4g3','e8e6','f6g7','e4g6','g7h8','e6e8'
 ];
+
 
